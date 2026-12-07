@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "octop-kanban"
+version = "0.1.0"
+description = "Hybrid Hermes-style Kanban board, OpenClaw-style Mission Control telemetry, and voice announcer extension for Octop."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = []
+
+[project.entry-points."octop.extensions"]
+kanban = "octop_kanban.extension:extension"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/octop_kanban"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008", "E501"]

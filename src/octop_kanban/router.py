@@ -1,0 +1,499 @@
+"""FastAPI REST, WebSocket, and SPA routes mounted by the Octop Kanban extension."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import mimetypes
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse
+from pydantic import BaseModel, Field
+
+from octop_kanban.dispatcher import KanbanDispatcher
+from octop_kanban.events import KanbanEventHub
+from octop_kanban.models import COLUMNS, PRIORITIES
+from octop_kanban.store import KanbanStore
+from octop_kanban.telemetry import build_telemetry_snapshot, enrich_cards_with_usage
+from octop_kanban.voice import build_announcement
+
+WEB_DIR = Path(__file__).parent / "web"
+
+
+class BoardCreateBody(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=500)
+    wip_limit_per_agent: int = Field(default=1, ge=1, le=10)
+    auto_dispatch: bool = True
+
+
+class BoardPatchBody(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    wip_limit_per_agent: int | None = Field(default=None, ge=1, le=10)
+    auto_dispatch: bool | None = None
+
+
+class CardCreateBody(BaseModel):
+    board_id: str | None = None
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=8000)
+    column: str = "todo"
+    priority: str = "medium"
+    assignee_type: str | None = None
+    assignee_id: str = ""
+    assignee_name: str = ""
+    tags: list[str] = Field(default_factory=list)
+    depends_on: list[str] = Field(default_factory=list)
+    auto_dispatch: bool = True
+    allow_all_tools: bool = False
+    model_ref: str = ""
+
+
+class CardPatchBody(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=8000)
+    column: str | None = None
+    priority: str | None = None
+    position: int | None = None
+    assignee_type: str | None = None
+    assignee_id: str | None = None
+    assignee_name: str | None = None
+    tags: list[str] | None = None
+    depends_on: list[str] | None = None
+    auto_dispatch: bool | None = None
+    allow_all_tools: bool | None = None
+    model_ref: str | None = None
+    last_summary: str | None = None
+    last_error: str | None = None
+
+
+class CommentCreateBody(BaseModel):
+    body: str = Field(min_length=1, max_length=4000)
+
+
+class VoiceAnnounceTestBody(BaseModel):
+    text: str = Field(
+        default="Octop 看板语音播报测试正常，当前所有监控通道在线。", min_length=1, max_length=500
+    )
+    agent_id: str = ""
+    priority: str = "P1"
+
+
+def build_kanban_router(
+    *,
+    store: KanbanStore,
+    hub: KanbanEventHub,
+    get_dispatcher: Any,
+) -> APIRouter:
+    from octop.api.deps import current_user, get_server, resolve_user_from_token
+
+    router = APIRouter()
+
+    def _dispatcher() -> KanbanDispatcher | None:
+        return get_dispatcher() if callable(get_dispatcher) else None
+
+    @router.get("/api/kanban/bootstrap")
+    async def bootstrap(
+        board_id: str | None = Query(default=None),
+        user: Any = Depends(current_user),
+        server: Any = Depends(get_server),
+    ) -> dict[str, Any]:
+        default_board = store.ensure_default_board(user.id)
+        boards = store.list_boards(user.id)
+        selected = next((b for b in boards if b["id"] == board_id), None) if board_id else default_board
+        if selected is None:
+            selected = default_board
+        raw_cards = store.list_cards(user_id=user.id, board_id=selected["id"])
+        cards = enrich_cards_with_usage(server, raw_cards)
+        telemetry = build_telemetry_snapshot(
+            server=server,
+            store=store,
+            user=user,
+            board_id=selected["id"],
+        )
+        return {
+            "columns": list(COLUMNS),
+            "priorities": list(PRIORITIES),
+            "boards": boards,
+            "active_board": selected,
+            "cards": cards,
+            "telemetry": telemetry,
+            "voice_settings": store.get_voice_settings(user.id).to_dict(),
+        }
+
+    @router.get("/api/kanban/boards")
+    async def list_boards(user: Any = Depends(current_user)) -> list[dict[str, Any]]:
+        store.ensure_default_board(user.id)
+        return store.list_boards(user.id)
+
+    @router.post("/api/kanban/boards", status_code=201)
+    async def create_board(
+        body: BoardCreateBody,
+        user: Any = Depends(current_user),
+    ) -> dict[str, Any]:
+        try:
+            return store.create_board(
+                user_id=user.id,
+                name=body.name,
+                description=body.description,
+                wip_limit_per_agent=body.wip_limit_per_agent,
+                auto_dispatch=body.auto_dispatch,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.patch("/api/kanban/boards/{board_id}")
+    async def patch_board(
+        board_id: str,
+        body: BoardPatchBody,
+        user: Any = Depends(current_user),
+    ) -> dict[str, Any]:
+        try:
+            updated = store.update_board(
+                board_id,
+                user_id=user.id,
+                name=body.name,
+                description=body.description,
+                wip_limit_per_agent=body.wip_limit_per_agent,
+                auto_dispatch=body.auto_dispatch,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if updated is None:
+            raise HTTPException(status_code=404, detail="board not found")
+        return updated
+
+    @router.delete("/api/kanban/boards/{board_id}")
+    async def delete_board(
+        board_id: str,
+        user: Any = Depends(current_user),
+    ) -> dict[str, bool]:
+        boards = store.list_boards(user.id)
+        if len(boards) <= 1:
+            raise HTTPException(status_code=400, detail="至少需要保留一个看板")
+        if not store.delete_board(board_id, user_id=user.id):
+            raise HTTPException(status_code=404, detail="board not found")
+        return {"deleted": True}
+
+    @router.get("/api/kanban/cards")
+    async def list_cards(
+        board_id: str | None = Query(default=None),
+        column: str | None = Query(default=None),
+        assignee_id: str | None = Query(default=None),
+        user: Any = Depends(current_user),
+        server: Any = Depends(get_server),
+    ) -> list[dict[str, Any]]:
+        try:
+            cards = store.list_cards(
+                user_id=user.id,
+                board_id=board_id,
+                column=column,
+                assignee_id=assignee_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return enrich_cards_with_usage(server, cards)
+
+    @router.post("/api/kanban/cards", status_code=201)
+    async def create_card(
+        body: CardCreateBody,
+        user: Any = Depends(current_user),
+        server: Any = Depends(get_server),
+    ) -> dict[str, Any]:
+        board_id = body.board_id
+        if board_id:
+            if store.get_board(board_id, user_id=user.id) is None:
+                raise HTTPException(status_code=404, detail="board not found")
+        else:
+            board_id = store.ensure_default_board(user.id)["id"]
+
+        assignee_name = body.assignee_name
+        if not assignee_name and body.assignee_id and getattr(server, "app_runtime", None):
+            row = server.app_runtime.agent_registry.get_row(body.assignee_id)
+            if row is not None:
+                assignee_name = str(getattr(row, "name", None) or body.assignee_id)
+
+        try:
+            card = store.create_card(
+                board_id=board_id,
+                user_id=user.id,
+                title=body.title,
+                description=body.description,
+                column=body.column,
+                priority=body.priority,
+                assignee_type=body.assignee_type,
+                assignee_id=body.assignee_id,
+                assignee_name=assignee_name,
+                tags=body.tags,
+                depends_on=body.depends_on,
+                auto_dispatch=body.auto_dispatch,
+                allow_all_tools=body.allow_all_tools,
+                model_ref=body.model_ref,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        disp = _dispatcher()
+        if disp is not None:
+            await disp.emit_card_event(
+                card=card,
+                event_type="card.created",
+                severity="info",
+                actor=getattr(user, "username", "") or "user",
+                message=f"新建任务「{card['title']}」",
+            )
+        return card
+
+    @router.get("/api/kanban/cards/{card_id}")
+    async def get_card_detail(
+        card_id: str,
+        user: Any = Depends(current_user),
+        server: Any = Depends(get_server),
+    ) -> dict[str, Any]:
+        card = store.get_card(card_id, user_id=user.id)
+        if card is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        enriched = enrich_cards_with_usage(server, [card])[0]
+        enriched["comments"] = store.list_comments(card_id)
+        return enriched
+
+    @router.patch("/api/kanban/cards/{card_id}")
+    async def patch_card(
+        card_id: str,
+        body: CardPatchBody,
+        user: Any = Depends(current_user),
+        server: Any = Depends(get_server),
+    ) -> dict[str, Any]:
+        before = store.get_card(card_id, user_id=user.id)
+        if before is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        fields = body.model_dump(exclude_unset=True)
+        if (
+            "assignee_id" in fields
+            and fields["assignee_id"]
+            and not fields.get("assignee_name")
+            and getattr(server, "app_runtime", None)
+        ):
+            row = server.app_runtime.agent_registry.get_row(fields["assignee_id"])
+            if row is not None:
+                fields["assignee_name"] = str(getattr(row, "name", None) or fields["assignee_id"])
+        try:
+            updated = store.update_card(card_id, user_id=user.id, fields=fields)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        assert updated is not None
+
+        disp = _dispatcher()
+        if disp is not None and before["column"] != updated["column"]:
+            event_type = "card.moved"
+            severity = "info"
+            if updated["column"] == "done":
+                event_type = "card.completed"
+                severity = "success"
+            elif updated["column"] == "blocked":
+                event_type = "card.blocked"
+                severity = "warn"
+            await disp.emit_card_event(
+                card=updated,
+                event_type=event_type,
+                severity=severity,
+                actor=getattr(user, "username", "") or "user",
+                message=f"任务「{updated['title']}」从 {before['column']} 移至 {updated['column']}",
+                detail=updated.get("last_summary") or updated.get("last_error") or "",
+            )
+        else:
+            await hub.broadcast(user.id, {"type": "card_updated", "card": updated})
+        return updated
+
+    @router.delete("/api/kanban/cards/{card_id}")
+    async def delete_card(
+        card_id: str,
+        user: Any = Depends(current_user),
+    ) -> dict[str, bool]:
+        disp = _dispatcher()
+        if disp is not None and disp.is_card_running(card_id):
+            await disp.cancel_card(card_id, user_id=user.id)
+        if not store.delete_card(card_id, user_id=user.id):
+            raise HTTPException(status_code=404, detail="card not found")
+        await hub.broadcast(user.id, {"type": "card_deleted", "card_id": card_id})
+        return {"deleted": True}
+
+    @router.post("/api/kanban/cards/{card_id}/dispatch")
+    async def dispatch_card(
+        card_id: str,
+        user: Any = Depends(current_user),
+    ) -> dict[str, Any]:
+        disp = _dispatcher()
+        if disp is None:
+            raise HTTPException(status_code=503, detail="kanban dispatcher not started")
+        try:
+            return await disp.dispatch_card_now(card_id, user_id=user.id, force=True)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/kanban/cards/{card_id}/cancel")
+    async def cancel_card(
+        card_id: str,
+        user: Any = Depends(current_user),
+    ) -> dict[str, Any]:
+        disp = _dispatcher()
+        if disp is None:
+            raise HTTPException(status_code=503, detail="kanban dispatcher not started")
+        updated = await disp.cancel_card(card_id, user_id=user.id)
+        if updated is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        return updated
+
+    @router.get("/api/kanban/cards/{card_id}/comments")
+    async def list_comments(
+        card_id: str,
+        user: Any = Depends(current_user),
+    ) -> list[dict[str, Any]]:
+        if store.get_card(card_id, user_id=user.id) is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        return store.list_comments(card_id)
+
+    @router.post("/api/kanban/cards/{card_id}/comments", status_code=201)
+    async def add_comment(
+        card_id: str,
+        body: CommentCreateBody,
+        user: Any = Depends(current_user),
+    ) -> dict[str, Any]:
+        card = store.get_card(card_id, user_id=user.id)
+        if card is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        try:
+            comment = store.add_comment(
+                card_id=card_id,
+                user_id=user.id,
+                body=body.body,
+                author_type="human",
+                author_id=str(user.id),
+                author_name=getattr(user, "username", "") or "user",
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await hub.broadcast(
+            user.id,
+            {"type": "comment_added", "card_id": card_id, "comment": comment},
+        )
+        return comment
+
+    @router.get("/api/kanban/telemetry")
+    async def get_telemetry(
+        board_id: str | None = Query(default=None),
+        user: Any = Depends(current_user),
+        server: Any = Depends(get_server),
+    ) -> dict[str, Any]:
+        return build_telemetry_snapshot(server=server, store=store, user=user, board_id=board_id)
+
+    @router.get("/api/kanban/events")
+    async def list_events(
+        board_id: str | None = Query(default=None),
+        limit: int = Query(default=60, ge=1, le=200),
+        user: Any = Depends(current_user),
+    ) -> list[dict[str, Any]]:
+        return store.list_events(user_id=user.id, board_id=board_id, limit=limit)
+
+    @router.get("/api/kanban/voice/settings")
+    async def get_voice_settings(user: Any = Depends(current_user)) -> dict[str, Any]:
+        return store.get_voice_settings(user.id).to_dict()
+
+    @router.put("/api/kanban/voice/settings")
+    async def put_voice_settings(
+        payload: dict[str, Any],
+        user: Any = Depends(current_user),
+    ) -> dict[str, Any]:
+        saved = store.save_voice_settings(user.id, payload).to_dict()
+        await hub.broadcast(user.id, {"type": "voice_settings_updated", "voice_settings": saved})
+        return saved
+
+    @router.post("/api/kanban/voice/test")
+    async def test_voice_announcement(
+        body: VoiceAnnounceTestBody,
+        user: Any = Depends(current_user),
+    ) -> dict[str, Any]:
+        settings = store.get_voice_settings(user.id)
+        announcement = build_announcement(
+            event_type="voice.test",
+            settings=settings,
+            card={"id": "", "title": "测试", "assignee_id": body.agent_id},
+            detail=body.text,
+            force=True,
+        )
+        assert announcement is not None
+        announcement["priority"] = body.priority if body.priority in ("P0", "P1", "P2") else "P1"
+        announcement["text"] = body.text
+        await hub.broadcast(user.id, {"type": "voice_announcement", "announcement": announcement})
+        return announcement
+
+    @router.websocket("/ws/kanban")
+    async def kanban_ws(
+        websocket: WebSocket,
+        token: str | None = Query(default=None),
+    ) -> None:
+        server = websocket.app.state.octop_server
+        if not token:
+            await websocket.close(code=4001, reason="missing token")
+            return
+        try:
+            user = resolve_user_from_token(server, token)
+        except Exception:
+            await websocket.close(code=4001, reason="auth failed")
+            return
+
+        await websocket.accept()
+        await hub.register(user.id, websocket)
+        try:
+            await websocket.send_text(
+                json.dumps({"type": "connected", "user_id": user.id}, ensure_ascii=False)
+            )
+            while True:
+                try:
+                    raw = await asyncio.wait_for(websocket.receive_text(), timeout=25.0)
+                    if raw.strip() == "ping":
+                        await websocket.send_text('{"type":"pong"}')
+                except TimeoutError:
+                    await websocket.send_text('{"type":"heartbeat"}')
+        except WebSocketDisconnect:
+            pass
+        finally:
+            await hub.unregister(user.id, websocket)
+
+    # ------------------------------------------------------------------
+    # Static SPA mounted at /kanban (wins over Octop dashboard catch-all)
+    # ------------------------------------------------------------------
+
+    @router.get("/kanban", include_in_schema=False)
+    @router.get("/kanban/", include_in_schema=False)
+    async def kanban_index() -> Any:
+        index_path = WEB_DIR / "index.html"
+        if not index_path.is_file():
+            return HTMLResponse("<h1>octop-kanban UI missing</h1>", status_code=500)
+        return FileResponse(index_path, headers={"Cache-Control": "no-cache"})
+
+    @router.get("/kanban/static/{file_path:path}", include_in_schema=False)
+    async def kanban_static(file_path: str) -> Any:
+        rel = Path(file_path)
+        if rel.is_absolute() or ".." in rel.parts:
+            raise HTTPException(status_code=404, detail="Not Found")
+        target = (WEB_DIR / rel).resolve()
+        try:
+            target.relative_to(WEB_DIR.resolve())
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail="Not Found") from exc
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail="Not Found")
+        media_type = mimetypes.guess_type(str(target))[0]
+        if target.suffix == ".js":
+            media_type = "text/javascript; charset=utf-8"
+        elif target.suffix == ".css":
+            media_type = "text/css; charset=utf-8"
+        return FileResponse(target, media_type=media_type, headers={"Cache-Control": "no-cache"})
+
+    return router
