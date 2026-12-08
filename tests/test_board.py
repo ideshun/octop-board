@@ -187,6 +187,89 @@ def test_router_api_sessions_and_static_spa(tmp_path: Path) -> None:
     assert promoted.json()["thread_id"] == "thr_live_001"
     assert promoted.json()["title"] == "架构设计讨论"
 
+    # Direct complete works on any card (even unassigned / human)
+    human_card = client.post(
+        "/api/board/cards",
+        json={"title": "人工验收项", "assignee_type": "human", "column": "review"},
+    )
+    assert human_card.status_code == 201
+    comp = client.post(
+        f"/api/board/cards/{human_card.json()['id']}/complete",
+        json={"summary": "人工已复核通过"},
+    )
+    assert comp.status_code == 200
+    assert comp.json()["column"] == "done"
+    assert comp.json()["last_summary"] == "人工已复核通过"
+
+
+@pytest.mark.asyncio
+async def test_triage_decompose_creates_linked_subtasks(tmp_path: Path) -> None:
+    store = KanbanStore(tmp_path / "triage.db")
+    hub = KanbanEventHub()
+    board = store.create_board(
+        user_id=1,
+        name="Triage Test",
+        triage_agent_id="expert-1",
+        triage_auto_decompose=True,
+    )
+    parent = store.create_card(
+        board_id=board["id"],
+        user_id=1,
+        title="实现 OAuth2 登录",
+        description="需要后端接口和前端页面",
+        column="triage",
+    )
+    assert [c["id"] for c in store.list_triage_decompose_candidates()] == [parent["id"]]
+
+    async def fake_ainvoke_text(user_msg: str, *, system: str, timeout_s: float) -> str:
+        return json.dumps(
+            [
+                {
+                    "title": "设计 OAuth2 后端回调接口",
+                    "description": "实现 `/api/oauth/callback`",
+                    "priority": "high",
+                    "tags": ["backend"],
+                    "assignee_id": "expert-1",
+                    "depends_on_indices": [],
+                },
+                {
+                    "title": "接入前端登录按钮与状态页",
+                    "description": "依赖后端接口完成后联调",
+                    "priority": "medium",
+                    "tags": ["frontend"],
+                    "assignee_id": "expert-1",
+                    "depends_on_indices": [0],
+                },
+            ],
+            ensure_ascii=False,
+        )
+
+    fake_agent_row = SimpleNamespace(
+        agent_id="expert-1", name="架构专家", description="全栈", last_state="running", user_id=1, default_model=""
+    )
+    fake_server = SimpleNamespace(
+        app_runtime=SimpleNamespace(
+            agent_registry=SimpleNamespace(
+                get_row=lambda aid: fake_agent_row if aid == "expert-1" else None,
+                list_agents=lambda uid: [fake_agent_row],
+                host_models=SimpleNamespace(get=lambda ref: SimpleNamespace(ainvoke_text=fake_ainvoke_text)),
+            ),
+        ),
+        services=SimpleNamespace(
+            user_repo=SimpleNamespace(get=lambda uid: SimpleNamespace(id=uid, is_admin=True)),
+            agent_repo=SimpleNamespace(list_shared=lambda **kw: []),
+        ),
+    )
+
+    disp = KanbanDispatcher(server=fake_server, store=store, hub=hub)
+    res = await disp.decompose_card(parent["id"], user_id=1)
+    children = res["children"]
+    assert len(children) == 2
+    assert children[0]["column"] == "todo"
+    assert children[1]["depends_on"] == [children[0]["id"]]
+    assert res["parent"]["column"] == "todo"
+    assert res["parent"]["run_status"] == "decomposed"
+
 
 @pytest.mark.asyncio
 async def test_dispatcher_projects_history_to_thread_messages(tmp_path: Path) -> None:

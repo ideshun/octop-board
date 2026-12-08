@@ -114,6 +114,8 @@ class KanbanStore:
                     description TEXT NOT NULL DEFAULT '',
                     wip_limit_per_agent INTEGER NOT NULL DEFAULT 1,
                     auto_dispatch INTEGER NOT NULL DEFAULT 1,
+                    triage_agent_id TEXT NOT NULL DEFAULT '',
+                    triage_auto_decompose INTEGER NOT NULL DEFAULT 0,
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL
                 );
@@ -185,12 +187,20 @@ class KanbanStore:
                 );
                 """
             )
+            board_cols = {r["name"] for r in conn.execute("PRAGMA table_info(boards)").fetchall()}
+            if "triage_agent_id" not in board_cols:
+                conn.execute("ALTER TABLE boards ADD COLUMN triage_agent_id TEXT NOT NULL DEFAULT ''")
+            if "triage_auto_decompose" not in board_cols:
+                conn.execute(
+                    "ALTER TABLE boards ADD COLUMN triage_auto_decompose INTEGER NOT NULL DEFAULT 0"
+                )
 
     # ------------------------------------------------------------------
     # Boards
     # ------------------------------------------------------------------
 
     def _board_dict(self, row: sqlite3.Row) -> dict[str, Any]:
+        keys = row.keys()
         return {
             "id": row["id"],
             "user_id": int(row["user_id"]),
@@ -198,6 +208,10 @@ class KanbanStore:
             "description": row["description"],
             "wip_limit_per_agent": int(row["wip_limit_per_agent"]),
             "auto_dispatch": bool(row["auto_dispatch"]),
+            "triage_agent_id": row["triage_agent_id"] if "triage_agent_id" in keys else "",
+            "triage_auto_decompose": (
+                bool(row["triage_auto_decompose"]) if "triage_auto_decompose" in keys else False
+            ),
             "created_at": float(row["created_at"]),
             "updated_at": float(row["updated_at"]),
         }
@@ -241,6 +255,8 @@ class KanbanStore:
         description: str = "",
         wip_limit_per_agent: int = 1,
         auto_dispatch: bool = True,
+        triage_agent_id: str = "",
+        triage_auto_decompose: bool = False,
     ) -> dict[str, Any]:
         title = name.strip()
         if not title:
@@ -253,10 +269,21 @@ class KanbanStore:
                 """
                 INSERT INTO boards (
                     id, user_id, name, description, wip_limit_per_agent, auto_dispatch,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    triage_agent_id, triage_auto_decompose, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (board_id, user_id, title, description.strip(), wip, int(bool(auto_dispatch)), now, now),
+                (
+                    board_id,
+                    user_id,
+                    title,
+                    description.strip(),
+                    wip,
+                    int(bool(auto_dispatch)),
+                    triage_agent_id.strip(),
+                    int(bool(triage_auto_decompose)),
+                    now,
+                    now,
+                ),
             )
             row = conn.execute("SELECT * FROM boards WHERE id = ?", (board_id,)).fetchone()
             assert row is not None
@@ -271,6 +298,8 @@ class KanbanStore:
         description: str | None = None,
         wip_limit_per_agent: int | None = None,
         auto_dispatch: bool | None = None,
+        triage_agent_id: str | None = None,
+        triage_auto_decompose: bool | None = None,
     ) -> dict[str, Any] | None:
         current = self.get_board(board_id, user_id=user_id)
         if current is None:
@@ -285,15 +314,34 @@ class KanbanStore:
             else max(1, min(10, int(wip_limit_per_agent)))
         )
         new_auto = current["auto_dispatch"] if auto_dispatch is None else bool(auto_dispatch)
+        new_triage_agent = (
+            current["triage_agent_id"] if triage_agent_id is None else triage_agent_id.strip()
+        )
+        new_triage_auto = (
+            current["triage_auto_decompose"]
+            if triage_auto_decompose is None
+            else bool(triage_auto_decompose)
+        )
         now = _now()
         with self._connect() as conn:
             conn.execute(
                 """
                 UPDATE boards
-                SET name = ?, description = ?, wip_limit_per_agent = ?, auto_dispatch = ?, updated_at = ?
+                SET name = ?, description = ?, wip_limit_per_agent = ?, auto_dispatch = ?,
+                    triage_agent_id = ?, triage_auto_decompose = ?, updated_at = ?
                 WHERE id = ? AND user_id = ?
                 """,
-                (new_name, new_desc, new_wip, int(new_auto), now, board_id, user_id),
+                (
+                    new_name,
+                    new_desc,
+                    new_wip,
+                    int(new_auto),
+                    new_triage_agent,
+                    int(new_triage_auto),
+                    now,
+                    board_id,
+                    user_id,
+                ),
             )
             row = conn.execute("SELECT * FROM boards WHERE id = ?", (board_id,)).fetchone()
             return self._board_dict(row) if row is not None else None
@@ -575,6 +623,27 @@ class KanbanStore:
                 out.append(d)
         out.sort(key=lambda c: (PRIORITY_ORDER.get(c["priority"], 9), c["position"], c["created_at"]))
         return out
+
+    def list_triage_decompose_candidates(self) -> list[dict[str, Any]]:
+        """Return idle cards in ``triage`` on boards with ``triage_auto_decompose=1``."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT c.*, b.triage_agent_id AS board_triage_agent_id
+                FROM cards c
+                JOIN boards b ON b.id = c.board_id
+                WHERE c.column_name = 'triage'
+                  AND b.triage_auto_decompose = 1
+                  AND c.run_status = 'idle'
+                ORDER BY c.position ASC, c.created_at ASC
+                """
+            ).fetchall()
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                d = self._card_dict(r)
+                d["_board_triage_agent_id"] = str(r["board_triage_agent_id"] or "")
+                out.append(d)
+            return out
 
     def count_running_cards_for_agent(self, agent_id: str) -> int:
         with self._connect() as conn:

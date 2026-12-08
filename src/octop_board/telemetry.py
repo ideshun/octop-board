@@ -12,6 +12,79 @@ from octop_board.store import KanbanStore
 logger = logging.getLogger(__name__)
 
 
+def list_available_models(server: Any, user: Any) -> list[dict[str, Any]]:
+    """Return chat-eligible models accessible to *user* across enabled Octop providers."""
+    runtime = getattr(server, "app_runtime", None)
+    services = getattr(server, "services", None)
+    registry = getattr(runtime, "agent_registry", None)
+    providers_store = getattr(registry, "providers", None)
+    raw_models: list[dict[str, Any]] = []
+
+    if providers_store is not None and callable(getattr(providers_store, "list_resolved_models", None)):
+        try:
+            res = providers_store.list_resolved_models()
+            if isinstance(res, list):
+                raw_models = res
+        except Exception:
+            logger.debug("board list_resolved_models via store failed", exc_info=True)
+
+    if not raw_models and services is not None and getattr(services, "provider_repo", None) is not None:
+        try:
+            from octop.infra.agents.providers.resolved import list_resolved_models
+
+            raw_models = list_resolved_models(services.provider_repo.list_all())
+        except Exception:
+            logger.debug("board list_resolved_models via repo failed", exc_info=True)
+
+    check_allowed = getattr(registry, "model_ref_allowed_for_user", None)
+    display_by_provider: dict[str, str] = {}
+    if services is not None and getattr(services, "provider_repo", None) is not None:
+        try:
+            from octop.infra.agents.providers.probe import parse_provider_extra
+            from octop.infra.agents.providers.store import resolve_provider_display_name
+
+            for p in services.provider_repo.list_all():
+                extra = parse_provider_extra(p)
+                dn = resolve_provider_display_name(extra)
+                if dn:
+                    display_by_provider[str(p.name)] = dn
+        except Exception:
+            pass
+
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw_models:
+        if not isinstance(item, dict):
+            continue
+        pname = str(item.get("provider_name") or "").strip()
+        mid = str(item.get("model") or "").strip()
+        if not pname or not mid:
+            continue
+        ref = f"{pname}/{mid}"
+        if ref in seen:
+            continue
+        if callable(check_allowed):
+            try:
+                allowed = check_allowed(user.id, ref)
+                if allowed is False:
+                    continue
+            except Exception:
+                pass
+        seen.add(ref)
+        label = str(item.get("name") or mid).strip()
+        out.append(
+            {
+                "ref": ref,
+                "provider_name": pname,
+                "provider_label": display_by_provider.get(pname) or pname,
+                "model": mid,
+                "name": label,
+            }
+        )
+    out.sort(key=lambda m: (m["provider_label"].lower(), m["name"].lower()))
+    return out
+
+
 def list_accessible_agent_rows(server: Any, user: Any) -> list[Any]:
     """Return AgentRow objects accessible to *user* (owned + shared, matching /api/agents)."""
     runtime = getattr(server, "app_runtime", None)

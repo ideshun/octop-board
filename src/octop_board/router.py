@@ -5,18 +5,23 @@ from __future__ import annotations
 import asyncio
 import json
 import mimetypes
+import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from octop_board.dispatcher import KanbanDispatcher
+from octop_board.dispatcher import KanbanDispatcher, polish_task_description
 from octop_board.events import KanbanEventHub
 from octop_board.models import COLUMNS, PRIORITIES
 from octop_board.store import KanbanStore
-from octop_board.telemetry import build_telemetry_snapshot, enrich_cards_with_usage
+from octop_board.telemetry import (
+    build_telemetry_snapshot,
+    enrich_cards_with_usage,
+    list_available_models,
+)
 from octop_board.voice import build_announcement
 
 WEB_DIR = Path(__file__).parent / "web"
@@ -27,6 +32,8 @@ class BoardCreateBody(BaseModel):
     description: str = Field(default="", max_length=500)
     wip_limit_per_agent: int = Field(default=1, ge=1, le=10)
     auto_dispatch: bool = True
+    triage_agent_id: str = ""
+    triage_auto_decompose: bool = False
 
 
 class BoardPatchBody(BaseModel):
@@ -34,6 +41,8 @@ class BoardPatchBody(BaseModel):
     description: str | None = Field(default=None, max_length=500)
     wip_limit_per_agent: int | None = Field(default=None, ge=1, le=10)
     auto_dispatch: bool | None = None
+    triage_agent_id: str | None = None
+    triage_auto_decompose: bool | None = None
 
 
 class CardCreateBody(BaseModel):
@@ -91,6 +100,27 @@ class SessionPromoteBody(BaseModel):
     priority: str = "medium"
 
 
+class DispatchCardBody(BaseModel):
+    instruction: str = Field(default="", max_length=4000)
+    assignee_id: str | None = None
+    model_ref: str | None = None
+
+
+class CompleteCardBody(BaseModel):
+    summary: str = Field(default="", max_length=4000)
+
+
+class DecomposeCardBody(BaseModel):
+    triage_agent_id: str = ""
+    extra_guidance: str = Field(default="", max_length=2000)
+
+
+class PolishDescriptionBody(BaseModel):
+    title: str = Field(default="", max_length=200)
+    draft: str = Field(default="", max_length=8000)
+    model_ref: str = ""
+
+
 def build_board_router(
     *,
     store: KanbanStore,
@@ -134,6 +164,7 @@ def build_board_router(
             "boards": boards,
             "active_board": selected,
             "cards": cards,
+            "models": list_available_models(server, user),
             "telemetry": telemetry,
             "voice_settings": store.get_voice_settings(user.id).to_dict(),
         }
@@ -155,6 +186,8 @@ def build_board_router(
                 description=body.description,
                 wip_limit_per_agent=body.wip_limit_per_agent,
                 auto_dispatch=body.auto_dispatch,
+                triage_agent_id=body.triage_agent_id,
+                triage_auto_decompose=body.triage_auto_decompose,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -173,6 +206,8 @@ def build_board_router(
                 description=body.description,
                 wip_limit_per_agent=body.wip_limit_per_agent,
                 auto_dispatch=body.auto_dispatch,
+                triage_agent_id=body.triage_agent_id,
+                triage_auto_decompose=body.triage_auto_decompose,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -338,16 +373,122 @@ def build_board_router(
     @router.post("/api/board/cards/{card_id}/dispatch")
     async def dispatch_card(
         card_id: str,
+        body: DispatchCardBody | None = Body(default=None),
+        user: Any = Depends(current_user),
+        server: Any = Depends(get_server),
+    ) -> dict[str, Any]:
+        disp = _dispatcher()
+        if disp is None:
+            raise HTTPException(status_code=503, detail="board dispatcher not started")
+        if body is not None:
+            patch_fields: dict[str, Any] = {}
+            if body.assignee_id is not None and body.assignee_id.strip():
+                aid = body.assignee_id.strip()
+                patch_fields["assignee_type"] = "agent"
+                patch_fields["assignee_id"] = aid
+                if getattr(server, "app_runtime", None) is not None:
+                    row = server.app_runtime.agent_registry.get_row(aid)
+                    if row is not None:
+                        patch_fields["assignee_name"] = str(getattr(row, "name", None) or aid)
+            if body.model_ref is not None:
+                patch_fields["model_ref"] = body.model_ref.strip()
+            if patch_fields:
+                store.update_card(card_id, user_id=user.id, fields=patch_fields)
+        try:
+            return await disp.dispatch_card_now(
+                card_id,
+                user_id=user.id,
+                instruction=body.instruction if body is not None else "",
+                force=True,
+            )
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/board/cards/{card_id}/complete")
+    async def complete_card(
+        card_id: str,
+        body: CompleteCardBody | None = Body(default=None),
+        user: Any = Depends(current_user),
+    ) -> dict[str, Any]:
+        card = store.get_card(card_id, user_id=user.id)
+        if card is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        note = body.summary.strip() if body is not None else ""
+        if note:
+            store.add_comment(
+                card_id=card_id,
+                user_id=user.id,
+                body=f"**[完成备注]** {note}",
+                author_type="human",
+                author_id=str(user.id),
+                author_name=getattr(user, "username", "") or "user",
+            )
+        updated = store.update_card(
+            card_id,
+            user_id=user.id,
+            fields={
+                "column": "done",
+                "run_status": "completed",
+                "last_summary": note or card.get("last_summary") or "已由人工确认完成。",
+                "last_error": "",
+                "completed_at": time.time(),
+            },
+        )
+        assert updated is not None
+        disp = _dispatcher()
+        if disp is not None:
+            await disp.emit_card_event(
+                card=updated,
+                event_type="card.completed",
+                severity="success",
+                actor=getattr(user, "username", "") or "user",
+                message=f"任务「{updated['title']}」已确认完成",
+                detail=updated.get("last_summary") or "",
+            )
+        else:
+            await hub.broadcast(user.id, {"type": "card_updated", "card": updated})
+        return updated
+
+    @router.post("/api/board/cards/{card_id}/decompose")
+    async def decompose_card(
+        card_id: str,
+        body: DecomposeCardBody | None = Body(default=None),
         user: Any = Depends(current_user),
     ) -> dict[str, Any]:
         disp = _dispatcher()
         if disp is None:
             raise HTTPException(status_code=503, detail="board dispatcher not started")
         try:
-            return await disp.dispatch_card_now(card_id, user_id=user.id, force=True)
+            return await disp.decompose_card(
+                card_id,
+                user_id=user.id,
+                triage_agent_id=body.triage_agent_id if body is not None else "",
+                extra_guidance=body.extra_guidance if body is not None else "",
+            )
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-        except ValueError as exc:
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/board/polish")
+    async def polish_description(
+        body: PolishDescriptionBody,
+        _user: Any = Depends(current_user),
+        server: Any = Depends(get_server),
+    ) -> dict[str, str]:
+        if not body.title.strip() and not body.draft.strip():
+            raise HTTPException(status_code=400, detail="请先填写任务标题或描述草稿")
+        try:
+            polished = await polish_task_description(
+                server,
+                title=body.title,
+                draft=body.draft,
+                model_ref=body.model_ref,
+            )
+            return {"text": polished}
+        except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.post("/api/board/cards/{card_id}/cancel")

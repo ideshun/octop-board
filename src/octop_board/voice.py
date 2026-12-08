@@ -59,6 +59,7 @@ def classify_event_priority(event_type: str) -> str:
         "card.completed",
         "card.review_ready",
         "card.dispatched",
+        "card.decomposed",
     }:
         return "P1"
     return "P2"
@@ -94,6 +95,9 @@ def format_announcement_text(
     if event_type == "card.completed":
         suffix = f"。{excerpt}" if excerpt else ""
         return f"任务「{title}」已完成{suffix}。"
+    if event_type == "card.decomposed":
+        suffix = f"，{excerpt}" if excerpt else ""
+        return f"已完成任务「{title}」的智能梳理拆解{suffix}。"
     if event_type == "card.dispatched":
         return f"已将任务「{title}」派发给{agent}开始执行。"
     if event_type == "card.moved":

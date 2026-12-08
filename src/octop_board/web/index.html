@@ -217,8 +217,14 @@
     <div id="cardModal" class="modal-backdrop hidden">
       <div class="modal modal-lg">
         <div class="modal-header">
-          <h3 id="cardModalTitle">新建任务</h3>
-          <button class="icon-btn" data-close="cardModal" aria-label="关闭">✕</button>
+          <div class="modal-title-group">
+            <h3 id="cardModalTitle">新建任务</h3>
+            <span id="cardLockBadge" class="lock-badge hidden">验收只读</span>
+          </div>
+          <div class="modal-header-actions">
+            <button type="button" id="btnToggleCardEdit" class="btn btn-outline btn-xs hidden">✎ 修改任务</button>
+            <button class="icon-btn" data-close="cardModal" aria-label="关闭">✕</button>
+          </div>
         </div>
         <form id="cardForm" class="modal-body">
           <input type="hidden" id="cardId" />
@@ -250,10 +256,18 @@
             </label>
           </div>
 
-          <label class="field">
-            <span>任务说明 / 验收标准</span>
+          <div class="field">
+            <div class="field-label-bar">
+              <span>任务说明 / 验收标准</span>
+              <div class="field-label-actions">
+                <button type="button" id="btnDescPreviewToggle" class="btn btn-ghost btn-xs" title="切换 Markdown 预览">MD 预览</button>
+                <button type="button" id="btnDescUndoPolish" class="btn btn-ghost btn-xs hidden" title="恢复润色前的内容">撤销</button>
+                <button type="button" id="btnDescPolish" class="btn btn-outline btn-xs" title="使用 AI 润色或补全任务目标与验收标准">✨ AI 润色</button>
+              </div>
+            </div>
             <textarea id="cardDescription" rows="4" placeholder="写明上下文、目标与验收标准，派发给专家时将作为完整任务说明发送…"></textarea>
-          </label>
+            <div id="cardDescriptionPreview" class="md-content md-box hidden"></div>
+          </div>
 
           <div class="form-row">
             <label class="field">
@@ -268,9 +282,11 @@
               <span>目标专家</span>
               <select id="cardAssigneeId"></select>
             </label>
-            <label class="field">
+            <label class="field flex-2">
               <span>覆盖模型（可选）</span>
-              <input id="cardModelRef" type="text" placeholder="如 provider/model" />
+              <select id="cardModelRef">
+                <option value="">跟随专家默认模型</option>
+              </select>
             </label>
           </div>
 
@@ -299,17 +315,27 @@
           <!-- Runtime Status & Result Section -->
           <div id="cardRuntimeSection" class="runtime-section hidden">
             <div class="runtime-meta" id="cardRuntimeMeta"></div>
-            <div id="cardSummaryBox" class="summary-box hidden"></div>
+            <div id="cardSummaryBox" class="summary-box md-content hidden"></div>
             <div id="cardErrorBox" class="error-box hidden"></div>
+
+            <div class="action-note-wrap">
+              <input id="cardActionNote" type="text" placeholder="可选：补充本次派发/重派指示，或填写验收完成备注…" />
+            </div>
+
             <div class="runtime-actions">
-              <button type="button" id="btnCardDispatch" class="btn btn-primary btn-sm">立即派发执行</button>
-              <button type="button" id="btnCardCancel" class="btn btn-warn btn-sm hidden">停止执行</button>
+              <button type="button" id="btnCardDecompose" class="btn btn-outline btn-sm hidden">🪄 AI 智能拆解</button>
+              <button type="button" id="btnCardDispatch" class="btn btn-primary btn-sm">▶ 派发给专家执行</button>
+              <button type="button" id="btnCardCancel" class="btn btn-warn btn-sm hidden">■ 停止执行</button>
+              <button type="button" id="btnCardComplete" class="btn btn-success btn-sm">✓ 标记已完成</button>
               <a id="btnCardOpenChat" class="btn btn-outline btn-sm hidden" target="_blank" rel="noopener">打开专家会话 ↗</a>
               <button type="button" id="btnCardSpeak" class="btn btn-ghost btn-sm">🔊 朗读摘要</button>
             </div>
 
             <div class="comments-block">
-              <h4>协作评论与专家回报</h4>
+              <div class="comments-header-bar">
+                <h4>协作评论与专家回报</h4>
+                <button type="button" id="btnCommentsMdToggle" class="btn btn-ghost btn-xs">切换原文</button>
+              </div>
               <div id="cardCommentsList" class="comments-list"></div>
               <div class="comment-compose">
                 <input id="newCommentInput" type="text" placeholder="添加人工批注或补充指示…" />
@@ -321,8 +347,8 @@
           <div class="modal-footer">
             <button type="button" id="btnDeleteCard" class="btn btn-danger btn-sm hidden">删除任务</button>
             <div class="spacer"></div>
-            <button type="button" class="btn btn-ghost btn-sm" data-close="cardModal">取消</button>
-            <button type="submit" class="btn btn-primary btn-sm">保存任务</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-close="cardModal">关闭</button>
+            <button type="submit" id="btnSaveCard" class="btn btn-primary btn-sm">保存任务</button>
           </div>
         </form>
       </div>
@@ -352,7 +378,20 @@
             </label>
             <label class="checkbox-label align-end">
               <input id="boardAutoDispatch" type="checkbox" checked />
-              <span>启用自动派发</span>
+              <span>就绪列自动派发</span>
+            </label>
+          </div>
+          <div class="fieldset">
+            <div class="fieldset-title">Hermes Triage（待梳理自动拆解）</div>
+            <label class="field">
+              <span>梳理 / 拆解专家（可选，留空用默认宿主模型）</span>
+              <select id="boardTriageAgent">
+                <option value="">自动（使用宿主默认模型）</option>
+              </select>
+            </label>
+            <label class="checkbox-label">
+              <input id="boardTriageAuto" type="checkbox" />
+              <span>新任务放入「待梳理」列后自动拆解为带依赖的「待办」子任务</span>
             </label>
           </div>
           <div class="modal-footer">

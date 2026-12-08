@@ -1,3 +1,4 @@
+import { renderMarkdown } from "/board/static/markdown.js";
 import { VoiceAnnouncer } from "/board/static/voice.js";
 
 const ROW_TOP_COLUMNS = [
@@ -38,11 +39,12 @@ const state = {
   boards: [],
   activeBoardId: null,
   cards: [],
+  models: [],
   telemetry: null,
   voiceSettings: null,
   livePreviews: {},
-  view: "kanban", // "kanban" | "sessions"
-  layoutMode: localStorage.getItem("octop_board_layout") || "two-row", // "two-row" | "single-row"
+  view: "kanban",
+  layoutMode: localStorage.getItem("octop_board_layout") || "two-row",
   feedOpen: localStorage.getItem("octop_board_feed_open") === "1",
   feedUnread: 0,
   agentsStripCollapsed: localStorage.getItem("octop_board_strip_collapsed") === "1",
@@ -54,6 +56,11 @@ const state = {
   wsReconnectTimer: null,
   draggingCardId: null,
   activeDetailCardId: null,
+  activeDetailComments: [],
+  cardEditLocked: false,
+  descPreviewMode: false,
+  descBeforePolish: null,
+  commentsRawMode: false,
 };
 
 // ---------------------------------------------------------------------------
@@ -100,7 +107,91 @@ async function apiFetch(path, options = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Theme & Brand Palette sync with Octop Dashboard (appearanceStorage.ts)
+// Authenticated Avatar Loader (fixes broken <img src="/api/agents/.../avatar">)
+// ---------------------------------------------------------------------------
+
+const authAvatarCache = new Map(); // url -> objectUrl | "FAILED" | Promise
+
+function needsAuthAvatarFetch(url) {
+  return typeof url === "string" && url.startsWith("/api/");
+}
+
+async function resolveAuthAvatar(url) {
+  if (!url) return null;
+  const cached = authAvatarCache.get(url);
+  if (typeof cached === "string") {
+    return cached === "FAILED" ? null : cached;
+  }
+  if (cached && typeof cached.then === "function") {
+    return cached;
+  }
+  const promise = (async () => {
+    try {
+      const token = getAuthToken();
+      const res = await fetch(url, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        authAvatarCache.set(url, "FAILED");
+        return null;
+      }
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) {
+        authAvatarCache.set(url, "FAILED");
+        return null;
+      }
+      const objUrl = URL.createObjectURL(blob);
+      authAvatarCache.set(url, objUrl);
+      return objUrl;
+    } catch {
+      authAvatarCache.set(url, "FAILED");
+      return null;
+    }
+  })();
+  authAvatarCache.set(url, promise);
+  return promise;
+}
+
+function hydrateAuthAvatars(root = document) {
+  root.querySelectorAll(".agent-avatar[data-auth-avatar]").forEach((wrap) => {
+    const url = wrap.dataset.authAvatar;
+    if (!url || wrap.dataset.avatarHydrated === "1") return;
+    wrap.dataset.avatarHydrated = "1";
+    void resolveAuthAvatar(url).then((objUrl) => {
+      if (!objUrl || !wrap.isConnected) return;
+      const img = document.createElement("img");
+      img.src = objUrl;
+      img.alt = "";
+      img.onerror = () => {
+        img.remove();
+      };
+      wrap.textContent = "";
+      wrap.appendChild(img);
+    });
+  });
+}
+
+function renderAvatarHtml(agent, fallbackName = "A") {
+  const fallback = esc(agent?.icon || (agent?.name || fallbackName || "A").slice(0, 1).toUpperCase());
+  const url = agent?.icon_url || "";
+  if (url) {
+    if (needsAuthAvatarFetch(url)) {
+      const cached = authAvatarCache.get(url);
+      if (typeof cached === "string" && cached !== "FAILED") {
+        return `<span class="agent-avatar"><img src="${esc(cached)}" alt="" /></span>`;
+      }
+      if (cached !== "FAILED") {
+        return `<span class="agent-avatar" data-auth-avatar="${esc(url)}">${fallback}</span>`;
+      }
+    } else {
+      return `<span class="agent-avatar"><img src="${esc(url)}" alt="" onerror="this.remove()" /></span>`;
+    }
+  }
+  return `<span class="agent-avatar">${fallback}</span>`;
+}
+
+// ---------------------------------------------------------------------------
+// Theme & Brand Palette sync with Octop Dashboard
 // ---------------------------------------------------------------------------
 
 function readOctopAppearance(userId) {
@@ -170,7 +261,7 @@ function showToast(msg, kind = "info") {
   el.className = `toast toast-${kind}`;
   el.textContent = msg;
   stack.appendChild(el);
-  window.setTimeout(() => el.remove(), 3600);
+  window.setTimeout(() => el.remove(), 3800);
 }
 
 function fmtTokens(n) {
@@ -209,17 +300,6 @@ function agentMap() {
     map.set(a.agent_id, a);
   }
   return map;
-}
-
-function renderAvatarHtml(agent, fallbackName = "A") {
-  if (agent?.icon_url) {
-    return `<span class="agent-avatar"><img src="${esc(agent.icon_url)}" alt="" /></span>`;
-  }
-  if (agent?.icon) {
-    return `<span class="agent-avatar">${esc(agent.icon)}</span>`;
-  }
-  const initial = (agent?.name || fallbackName || "A").slice(0, 1).toUpperCase();
-  return `<span class="agent-avatar">${esc(initial)}</span>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -263,6 +343,7 @@ async function loadBootstrap(boardId = state.activeBoardId) {
   state.boards = data.boards || [];
   state.activeBoardId = data.active_board?.id || null;
   state.cards = data.cards || [];
+  state.models = data.models || [];
   state.telemetry = data.telemetry || null;
   state.voiceSettings = data.voice_settings || null;
   renderAll();
@@ -543,6 +624,7 @@ function renderTelemetry() {
         </div>`;
     })
     .join("");
+  hydrateAuthAvatars(rail);
 }
 
 function getFilteredCards() {
@@ -595,12 +677,13 @@ function renderBoard() {
       ${ROW_BOTTOM_COLUMNS.map((col) => renderColumnHtml(col, filtered, agentsById)).join("")}
     </div>`;
 
+  hydrateAuthAvatars(container);
   bindDragAndCardEvents();
 }
 
 function renderCardHtml(c, agentsById) {
   const live = state.livePreviews[c.id];
-  const isRunning = c.run_status === "running" || c.run_status === "queued";
+  const isRunning = c.run_status === "running" || c.run_status === "queued" || c.run_status === "decomposing";
   const isFailed = c.run_status === "failed";
   const agent = agentsById.get(c.assignee_id);
   const assigneeLabel =
@@ -619,7 +702,9 @@ function renderCardHtml(c, agentsById) {
         <span class="prio-badge prio-${esc(c.priority)}">${PRIO_LABELS[c.priority] || c.priority}</span>
       </div>
       ${
-        live && (live.text || live.tool)
+        c.run_status === "decomposing"
+          ? `<div class="card-stream-live">🪄 正在智能拆解子任务…</div>`
+          : live && (live.text || live.tool)
           ? `<div class="card-stream-live">${live.tool ? `🔧 ${esc(live.tool)} ` : ""}${esc(
               live.text || "执行中…"
             )}</div>`
@@ -643,12 +728,22 @@ function renderCardHtml(c, agentsById) {
         </span>
         <div class="card-quick-actions">
           ${
+            c.column === "triage" && !isRunning
+              ? `<button class="btn btn-ghost btn-xs" data-decompose-id="${esc(c.id)}" title="AI 智能拆解为子任务">🪄</button>`
+              : ""
+          }
+          ${
             c.assignee_type === "agent" && !isRunning && c.column !== "done"
               ? `<button class="btn btn-ghost btn-xs" data-dispatch-id="${esc(c.id)}" title="立即派发给专家">▶</button>`
               : ""
           }
           ${
-            isRunning
+            !isRunning && c.column !== "done"
+              ? `<button class="btn btn-ghost btn-xs" data-complete-id="${esc(c.id)}" title="直接标记为已完成">✓</button>`
+              : ""
+          }
+          ${
+            isRunning && c.run_status !== "decomposing"
               ? `<button class="btn btn-warn btn-xs" data-cancel-id="${esc(c.id)}" title="停止执行">■</button>`
               : ""
           }
@@ -729,6 +824,8 @@ function renderSessions() {
     })
     .join("");
 
+  hydrateAuthAvatars(listEl);
+
   listEl.querySelectorAll("[data-open-card]").forEach((btn) => {
     btn.addEventListener("click", () => void openCardModal(btn.dataset.openCard));
   });
@@ -789,7 +886,13 @@ function bindDragAndCardEvents() {
   document.querySelectorAll(".card").forEach((el) => {
     const cid = el.dataset.cardId;
     el.addEventListener("click", (e) => {
-      if (e.target.closest("[data-dispatch-id],[data-cancel-id],[data-stop-click]")) return;
+      if (
+        e.target.closest(
+          "[data-dispatch-id],[data-cancel-id],[data-complete-id],[data-decompose-id],[data-stop-click]"
+        )
+      ) {
+        return;
+      }
       void openCardModal(cid);
     });
     el.addEventListener("dragstart", (e) => {
@@ -816,6 +919,20 @@ function bindDragAndCardEvents() {
     btn.addEventListener("click", async (e) => {
       e.stopPropagation();
       await triggerCancel(btn.dataset.cancelId);
+    });
+  });
+
+  document.querySelectorAll("[data-complete-id]").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      await triggerComplete(btn.dataset.completeId);
+    });
+  });
+
+  document.querySelectorAll("[data-decompose-id]").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      await triggerDecompose(btn.dataset.decomposeId);
     });
   });
 
@@ -847,10 +964,11 @@ function bindDragAndCardEvents() {
   });
 }
 
-async function triggerDispatch(cardId) {
+async function triggerDispatch(cardId, extraPayload = null) {
   try {
     const updated = await apiFetch(`/api/board/cards/${encodeURIComponent(cardId)}/dispatch`, {
       method: "POST",
+      ...(extraPayload ? { body: JSON.stringify(extraPayload) } : {}),
     });
     upsertCardInState(updated);
     renderBoard();
@@ -869,6 +987,40 @@ async function triggerCancel(cardId) {
     upsertCardInState(updated);
     renderBoard();
     showToast("已停止任务执行", "warn");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function triggerComplete(cardId, summary = "") {
+  try {
+    const updated = await apiFetch(`/api/board/cards/${encodeURIComponent(cardId)}/complete`, {
+      method: "POST",
+      body: JSON.stringify({ summary }),
+    });
+    upsertCardInState(updated);
+    renderBoard();
+    void refreshTelemetry();
+    showToast(`任务「${updated.title}」已标记为已完成`, "success");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function triggerDecompose(cardId, extraGuidance = "") {
+  try {
+    showToast("正在调用 AI 智能拆解子任务…", "info");
+    const res = await apiFetch(`/api/board/cards/${encodeURIComponent(cardId)}/decompose`, {
+      method: "POST",
+      body: JSON.stringify({ extra_guidance: extraGuidance }),
+    });
+    if (res.parent) upsertCardInState(res.parent);
+    for (const child of res.children || []) {
+      upsertCardInState(child);
+    }
+    renderBoard();
+    void refreshTelemetry();
+    showToast(`拆解完成：共生成 ${(res.children || []).length} 项待办子任务`, "success");
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -893,14 +1045,114 @@ function populateCardAgentSelect(selectedId = "") {
       .join("");
 }
 
+function populateModelSelect(selectedRef = "") {
+  const sel = document.getElementById("cardModelRef");
+  const groups = new Map();
+  let foundSelected = !selectedRef;
+  for (const m of state.models || []) {
+    const key = m.provider_label || m.provider_name || "Models";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+    if (m.ref === selectedRef) foundSelected = true;
+  }
+
+  let html = `<option value="">跟随专家默认模型</option>`;
+  if (!foundSelected && selectedRef) {
+    html += `<option value="${esc(selectedRef)}" selected>${esc(selectedRef)} (当前设置)</option>`;
+  }
+  for (const [groupLabel, items] of groups.entries()) {
+    html += `<optgroup label="${esc(groupLabel)}">`;
+    for (const m of items) {
+      const display = m.name && m.name !== m.model ? `${m.name} (${m.model})` : m.model;
+      html += `<option value="${esc(m.ref)}" ${m.ref === selectedRef ? "selected" : ""}>${esc(
+        display
+      )}</option>`;
+    }
+    html += `</optgroup>`;
+  }
+  sel.innerHTML = html;
+  sel.value = selectedRef || "";
+}
+
 function toggleAgentPickerVisibility() {
   const type = document.getElementById("cardAssigneeType").value;
   document.getElementById("cardAgentPickerWrap").classList.toggle("hidden", type !== "agent");
 }
 
+function syncDescPreviewUI() {
+  const ta = document.getElementById("cardDescription");
+  const preview = document.getElementById("cardDescriptionPreview");
+  const btn = document.getElementById("btnDescPreviewToggle");
+  const showPreview = state.descPreviewMode || state.cardEditLocked;
+  if (showPreview) {
+    preview.innerHTML =
+      renderMarkdown(ta.value) || `<span class="muted">暂无任务说明</span>`;
+    preview.classList.remove("hidden");
+    ta.classList.add("hidden");
+    btn.textContent = "编辑源码";
+  } else {
+    preview.classList.add("hidden");
+    ta.classList.remove("hidden");
+    btn.textContent = "MD 预览";
+  }
+  btn.classList.toggle("hidden", state.cardEditLocked);
+}
+
+function setCardEditLocked(locked) {
+  state.cardEditLocked = Boolean(locked);
+  const form = document.getElementById("cardForm");
+  const badge = document.getElementById("cardLockBadge");
+  const toggleBtn = document.getElementById("btnToggleCardEdit");
+  const saveBtn = document.getElementById("btnSaveCard");
+  const polishBtn = document.getElementById("btnDescPolish");
+  const undoBtn = document.getElementById("btnDescUndoPolish");
+
+  form.classList.toggle("is-locked", state.cardEditLocked);
+  badge.classList.toggle("hidden", !state.cardEditLocked);
+  toggleBtn.textContent = state.cardEditLocked ? "✎ 修改任务" : "完成编辑";
+  saveBtn.classList.toggle("hidden", state.cardEditLocked);
+  polishBtn.classList.toggle("hidden", state.cardEditLocked);
+  if (state.cardEditLocked) {
+    undoBtn.classList.add("hidden");
+  }
+  syncDescPreviewUI();
+}
+
+function renderCommentsList() {
+  const comments = state.activeDetailComments || [];
+  const toggleBtn = document.getElementById("btnCommentsMdToggle");
+  toggleBtn.textContent = state.commentsRawMode ? "Markdown 预览" : "切换原文";
+
+  document.getElementById("cardCommentsList").innerHTML = comments.length
+    ? comments
+        .map((cm) => {
+          const bodyHtml = state.commentsRawMode
+            ? `<div class="comment-body raw-mode">${esc(cm.body)}</div>`
+            : `<div class="comment-body md-content">${renderMarkdown(cm.body)}</div>`;
+          return `
+            <div class="comment-item">
+              <div class="comment-meta">
+                <span>${cm.author_type === "agent" ? "🤖" : "👤"} ${esc(cm.author_name || cm.author_type)}</span>
+                <span>${fmtTime(cm.created_at)}</span>
+              </div>
+              ${bodyHtml}
+            </div>`;
+        })
+        .join("")
+    : `<div class="muted">暂无评论</div>`;
+}
+
 function openNewCardModal(defaultColumn = "todo") {
   state.activeDetailCardId = null;
+  state.activeDetailComments = [];
+  state.descPreviewMode = false;
+  state.descBeforePolish = null;
+
   document.getElementById("cardModalTitle").textContent = "新建任务";
+  document.getElementById("btnToggleCardEdit").classList.add("hidden");
+  document.getElementById("cardLockBadge").classList.add("hidden");
+  document.getElementById("btnDescUndoPolish").classList.add("hidden");
+
   document.getElementById("cardId").value = "";
   document.getElementById("cardTitle").value = "";
   document.getElementById("cardDescription").value = "";
@@ -908,8 +1160,8 @@ function openNewCardModal(defaultColumn = "todo") {
   document.getElementById("cardPriority").value = "medium";
   document.getElementById("cardAssigneeType").value = "agent";
   populateCardAgentSelect(state.filterAgent || "");
+  populateModelSelect("");
   toggleAgentPickerVisibility();
-  document.getElementById("cardModelRef").value = "";
   document.getElementById("cardTags").value = "";
   document.getElementById("cardDependsOn").value = "";
   document.getElementById("cardAutoDispatch").checked = true;
@@ -917,6 +1169,8 @@ function openNewCardModal(defaultColumn = "todo") {
 
   document.getElementById("cardRuntimeSection").classList.add("hidden");
   document.getElementById("btnDeleteCard").classList.add("hidden");
+  setCardEditLocked(false);
+
   document.getElementById("cardModal").classList.remove("hidden");
   document.getElementById("cardTitle").focus();
 }
@@ -925,6 +1179,11 @@ async function openCardModal(cardId) {
   try {
     const card = await apiFetch(`/api/board/cards/${encodeURIComponent(cardId)}`);
     state.activeDetailCardId = card.id;
+    state.activeDetailComments = card.comments || [];
+    state.descPreviewMode = false;
+    state.descBeforePolish = null;
+    document.getElementById("btnDescUndoPolish").classList.add("hidden");
+
     document.getElementById("cardModalTitle").textContent = `任务详情 · ${card.id}`;
     document.getElementById("cardId").value = card.id;
     document.getElementById("cardTitle").value = card.title;
@@ -933,15 +1192,24 @@ async function openCardModal(cardId) {
     document.getElementById("cardPriority").value = card.priority;
     document.getElementById("cardAssigneeType").value = card.assignee_type;
     populateCardAgentSelect(card.assignee_id || "");
+    populateModelSelect(card.model_ref || "");
     toggleAgentPickerVisibility();
-    document.getElementById("cardModelRef").value = card.model_ref || "";
     document.getElementById("cardTags").value = (card.tags || []).join(", ");
     document.getElementById("cardDependsOn").value = (card.depends_on || []).join(", ");
     document.getElementById("cardAutoDispatch").checked = Boolean(card.auto_dispatch);
     document.getElementById("cardAllowAllTools").checked = Boolean(card.allow_all_tools);
+    document.getElementById("cardActionNote").value = "";
 
     document.getElementById("cardRuntimeSection").classList.remove("hidden");
     document.getElementById("btnDeleteCard").classList.remove("hidden");
+
+    // Review / Done default to clean read-only review view, with one-click unlock to edit
+    const isReviewOrDone = card.column === "review" || card.column === "done";
+    const toggleEditBtn = document.getElementById("btnToggleCardEdit");
+    toggleEditBtn.classList.toggle("hidden", !isReviewOrDone);
+    document.getElementById("cardLockBadge").textContent =
+      card.column === "done" ? "已完成 · 只读" : "待验收 · 只读";
+    setCardEditLocked(isReviewOrDone);
 
     const tokText = card.usage?.total_tokens ? `Token: ${fmtTokens(card.usage.total_tokens)}` : "Token: 0";
     document.getElementById("cardRuntimeMeta").innerHTML = `
@@ -953,7 +1221,7 @@ async function openCardModal(cardId) {
 
     const summaryBox = document.getElementById("cardSummaryBox");
     if (card.last_summary) {
-      summaryBox.textContent = card.last_summary;
+      summaryBox.innerHTML = renderMarkdown(card.last_summary);
       summaryBox.classList.remove("hidden");
     } else {
       summaryBox.classList.add("hidden");
@@ -968,8 +1236,20 @@ async function openCardModal(cardId) {
     }
 
     const isRunning = card.run_status === "running" || card.run_status === "queued";
-    document.getElementById("btnCardDispatch").classList.toggle("hidden", isRunning || card.assignee_type !== "agent");
+    const decomposeBtn = document.getElementById("btnCardDecompose");
+    decomposeBtn.classList.toggle("hidden", card.column !== "triage" || isRunning);
+
+    const dispatchBtn = document.getElementById("btnCardDispatch");
+    dispatchBtn.classList.toggle("hidden", isRunning);
+    dispatchBtn.textContent =
+      card.column === "review" ? "↩ 附指令打回重派" : "▶ 派发给专家执行";
+
     document.getElementById("btnCardCancel").classList.toggle("hidden", !isRunning);
+
+    const completeBtn = document.getElementById("btnCardComplete");
+    completeBtn.classList.toggle("hidden", card.column === "done" || isRunning);
+    completeBtn.textContent =
+      card.column === "review" ? "✓ 验收通过（已完成）" : "✓ 标记已完成";
 
     const chatBtn = document.getElementById("btnCardOpenChat");
     if (card.thread_id && card.assignee_id) {
@@ -979,22 +1259,7 @@ async function openCardModal(cardId) {
       chatBtn.classList.add("hidden");
     }
 
-    const comments = card.comments || [];
-    document.getElementById("cardCommentsList").innerHTML = comments.length
-      ? comments
-          .map(
-            (cm) => `
-          <div class="comment-item">
-            <div class="comment-meta">
-              <span>${cm.author_type === "agent" ? "🤖" : "👤"} ${esc(cm.author_name || cm.author_type)}</span>
-              <span>${fmtTime(cm.created_at)}</span>
-            </div>
-            <div class="comment-body">${esc(cm.body)}</div>
-          </div>`
-          )
-          .join("")
-      : `<div class="muted">暂无评论</div>`;
-
+    renderCommentsList();
     document.getElementById("cardModal").classList.remove("hidden");
   } catch (err) {
     showToast(err.message, "error");
@@ -1008,6 +1273,22 @@ function openBoardModal(editingBoard = null) {
   document.getElementById("boardDesc").value = editingBoard ? editingBoard.description || "" : "";
   document.getElementById("boardWip").value = editingBoard ? editingBoard.wip_limit_per_agent : 1;
   document.getElementById("boardAutoDispatch").checked = editingBoard ? editingBoard.auto_dispatch : true;
+
+  const triageSel = document.getElementById("boardTriageAgent");
+  const agents = state.telemetry?.agents || [];
+  const selectedTriage = editingBoard?.triage_agent_id || "";
+  triageSel.innerHTML =
+    `<option value="">自动（使用宿主默认模型）</option>` +
+    agents
+      .map(
+        (a) =>
+          `<option value="${esc(a.agent_id)}" ${a.agent_id === selectedTriage ? "selected" : ""}>${esc(
+            a.name
+          )}</option>`
+      )
+      .join("");
+  document.getElementById("boardTriageAuto").checked = Boolean(editingBoard?.triage_auto_decompose);
+
   document.getElementById("btnDeleteBoard").classList.toggle("hidden", !editingBoard || state.boards.length <= 1);
   document.getElementById("boardModal").classList.remove("hidden");
 }
@@ -1131,9 +1412,69 @@ function bindStaticEvents() {
 
   document.getElementById("cardAssigneeType").addEventListener("change", toggleAgentPickerVisibility);
 
+  // Card modal: lock toggle, description preview, AI polish, undo polish, comments MD toggle
+  document.getElementById("btnToggleCardEdit").addEventListener("click", () => {
+    setCardEditLocked(!state.cardEditLocked);
+  });
+
+  document.getElementById("btnDescPreviewToggle").addEventListener("click", () => {
+    state.descPreviewMode = !state.descPreviewMode;
+    syncDescPreviewUI();
+  });
+
+  document.getElementById("btnDescPolish").addEventListener("click", async () => {
+    const btn = document.getElementById("btnDescPolish");
+    const ta = document.getElementById("cardDescription");
+    const title = document.getElementById("cardTitle").value.trim();
+    const draft = ta.value.trim();
+    if (!title && !draft) {
+      showToast("请先输入任务标题或草稿再使用 AI 润色", "warn");
+      return;
+    }
+    const prev = ta.value;
+    btn.disabled = true;
+    btn.textContent = "✨ 润色中…";
+    try {
+      const res = await apiFetch("/api/board/polish", {
+        method: "POST",
+        body: JSON.stringify({
+          title,
+          draft,
+          model_ref: document.getElementById("cardModelRef").value || "",
+        }),
+      });
+      state.descBeforePolish = prev;
+      ta.value = res.text || prev;
+      state.descPreviewMode = false;
+      syncDescPreviewUI();
+      document.getElementById("btnDescUndoPolish").classList.remove("hidden");
+      showToast("已完成 AI 润色", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "✨ AI 润色";
+    }
+  });
+
+  document.getElementById("btnDescUndoPolish").addEventListener("click", () => {
+    if (state.descBeforePolish != null) {
+      document.getElementById("cardDescription").value = state.descBeforePolish;
+      state.descBeforePolish = null;
+      document.getElementById("btnDescUndoPolish").classList.add("hidden");
+      syncDescPreviewUI();
+    }
+  });
+
+  document.getElementById("btnCommentsMdToggle").addEventListener("click", () => {
+    state.commentsRawMode = !state.commentsRawMode;
+    renderCommentsList();
+  });
+
   // Save card
   document.getElementById("cardForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (state.cardEditLocked) return;
     const id = document.getElementById("cardId").value.trim();
     const payload = {
       board_id: state.activeBoardId,
@@ -1197,7 +1538,19 @@ function bindStaticEvents() {
   document.getElementById("btnCardDispatch").addEventListener("click", async () => {
     const id = document.getElementById("cardId").value.trim();
     if (!id) return;
-    await triggerDispatch(id);
+    const instruction = document.getElementById("cardActionNote").value.trim();
+    const assigneeId = document.getElementById("cardAssigneeId").value.trim();
+    const modelRef = document.getElementById("cardModelRef").value.trim();
+    if (!assigneeId) {
+      showToast("请先在上方选择一名目标专家（若当前为只读，请先点右上角「修改任务」）", "warn");
+      return;
+    }
+    await triggerDispatch(id, {
+      instruction,
+      assignee_id: assigneeId,
+      model_ref: modelRef,
+    });
+    document.getElementById("cardActionNote").value = "";
     await openCardModal(id);
   });
 
@@ -1206,6 +1559,32 @@ function bindStaticEvents() {
     if (!id) return;
     await triggerCancel(id);
     await openCardModal(id);
+  });
+
+  document.getElementById("btnCardComplete").addEventListener("click", async () => {
+    const id = document.getElementById("cardId").value.trim();
+    if (!id) return;
+    const note = document.getElementById("cardActionNote").value.trim();
+    await triggerComplete(id, note);
+    document.getElementById("cardActionNote").value = "";
+    await openCardModal(id);
+  });
+
+  document.getElementById("btnCardDecompose").addEventListener("click", async () => {
+    const id = document.getElementById("cardId").value.trim();
+    if (!id) return;
+    const btn = document.getElementById("btnCardDecompose");
+    const guidance = document.getElementById("cardActionNote").value.trim();
+    btn.disabled = true;
+    btn.textContent = "🪄 拆解中…";
+    try {
+      await triggerDecompose(id, guidance);
+      document.getElementById("cardActionNote").value = "";
+      await openCardModal(id);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "🪄 AI 智能拆解";
+    }
   });
 
   document.getElementById("btnCardSpeak").addEventListener("click", () => {
@@ -1258,6 +1637,8 @@ function bindStaticEvents() {
       description: document.getElementById("boardDesc").value.trim(),
       wip_limit_per_agent: Number(document.getElementById("boardWip").value || 1),
       auto_dispatch: document.getElementById("boardAutoDispatch").checked,
+      triage_agent_id: document.getElementById("boardTriageAgent").value || "",
+      triage_auto_decompose: document.getElementById("boardTriageAuto").checked,
     };
     try {
       const saved = editId
