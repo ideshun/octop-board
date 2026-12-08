@@ -11,11 +11,40 @@ import json
 import time
 from typing import Any
 
+from octop_board.config import (
+    build_settings_payload,
+    load_config,
+    resolve_effective_db_path,
+    save_config,
+    validate_config_values,
+)
+from octop_board.extension import extension as board_extension
 from octop_board.store import KanbanStore
 
 
 def _store() -> KanbanStore:
-    return KanbanStore()
+    db_path, _env = resolve_effective_db_path(octop_home=board_extension.octop_home)
+    return KanbanStore(db_path)
+
+
+class BoardSettingsProvider:
+    """Octop generic plugin settings provider exposed in Admin → Plugins → Octop Board."""
+
+    async def get_settings(self, context: dict[str, Any]) -> dict[str, Any]:
+        del context
+        return build_settings_payload(
+            octop_home=board_extension.octop_home,
+            mounted_path=board_extension.mounted_path,
+            active_db_path=board_extension.active_db_path,
+            active_poll_seconds=board_extension.active_poll_seconds,
+        )
+
+    async def save_settings(self, context: dict[str, Any], values: dict[str, Any]) -> None:
+        del context
+        current = load_config(board_extension.octop_home)
+        updated = validate_config_values(values, base=current)
+        save_config(updated, board_extension.octop_home)
+        board_extension.apply_runtime_config(updated)
 
 
 def _json(data: Any) -> str:
@@ -203,3 +232,6 @@ def setup(ctx: Any) -> None:
     ctx.tool("board_comment", board_comment, description="向任务卡追加进度汇报或产物说明")
     ctx.tool("board_block", board_block, description="将任务卡标记为已阻塞并记录原因")
     ctx.tool("board_complete", board_complete, description="提交任务卡成果摘要并移入待验收或已完成")
+    register_settings = getattr(ctx, "settings", None)
+    if callable(register_settings):
+        register_settings(BoardSettingsProvider())

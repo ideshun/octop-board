@@ -377,3 +377,66 @@ async def test_harness_tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert completed["column"] == "review"
     detail = json.loads(await mod.board_show(cid))
     assert len(detail["comments"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_config_and_settings_provider(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from octop_board.config import (
+        build_settings_payload,
+        load_config,
+        save_config,
+        validate_config_values,
+    )
+    from octop_board.extension import BoardExtension
+
+    monkeypatch.setenv("OCTOP_HOME", str(tmp_path))
+    monkeypatch.delenv("OCTOP_BOARD_DB", raising=False)
+    monkeypatch.delenv("OCTOP_BOARD_POLL_SECONDS", raising=False)
+
+    # Reserved paths must be rejected
+    for bad in ("/api/board", "/ws/board", "/chat", "/admin/board", "///bad", "/Upper"):
+        with pytest.raises(ValueError):
+            validate_config_values({"nav_path": bad})
+
+    # Save valid custom config and verify nav_items reflects it
+    cfg = validate_config_values(
+        {
+            "nav_enabled": True,
+            "nav_label_zh": "控制总台",
+            "nav_label_en": "Mission Board",
+            "nav_path": "/ops-board",
+            "nav_group": "control",
+            "nav_icon": "gauge",
+            "poll_seconds": 5.5,
+            "db_path": str(tmp_path / "custom.db"),
+        }
+    )
+    save_config(cfg, tmp_path)
+    reloaded = load_config(tmp_path)
+    assert reloaded.nav_label_zh == "控制总台"
+    assert reloaded.nav_path == "/ops-board"
+    assert reloaded.nav_group == "control"
+    assert reloaded.poll_seconds == 5.5
+
+    ext = BoardExtension()
+    fake_server = SimpleNamespace(paths=SimpleNamespace(root=tmp_path))
+    items = ext.nav_items(fake_server, SimpleNamespace(id=1, is_admin=True))
+    assert len(items) == 1
+    assert items[0].key == "ext:board"
+    assert items[0].path == "/ops-board"
+    assert items[0].labels == {"zh": "控制总台", "en": "Mission Board"}
+    assert items[0].group == "control"
+
+    # Disabling nav hides sidebar entry immediately
+    save_config(validate_config_values({"nav_enabled": False}, base=reloaded), tmp_path)
+    assert ext.nav_items(fake_server, SimpleNamespace(id=1, is_admin=True)) == []
+
+    # Env override takes precedence and is reported in settings payload
+    monkeypatch.setenv("OCTOP_BOARD_POLL_SECONDS", "9")
+    monkeypatch.setenv("OCTOP_BOARD_DB", str(tmp_path / "env.db"))
+    payload = build_settings_payload(octop_home=tmp_path, mounted_path="/board")
+    assert payload["env_overrides"]["poll_seconds"] == "9"
+    assert payload["env_overrides"]["db_path"] == str(tmp_path / "env.db")
+    assert payload["effective"]["poll_seconds"] == 9.0
+    assert payload["effective"]["db_path"] == str(tmp_path / "env.db")
+    assert payload["restart_required"]["nav_path"] is True

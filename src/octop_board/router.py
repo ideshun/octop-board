@@ -126,6 +126,7 @@ def build_board_router(
     store: KanbanStore,
     hub: KanbanEventHub,
     get_dispatcher: Any,
+    mount_path: str = "/board",
 ) -> APIRouter:
     from octop.api.deps import current_user, get_server, resolve_user_from_token
 
@@ -680,13 +681,15 @@ def build_board_router(
             await hub.unregister(user.id, websocket)
 
     # ------------------------------------------------------------------
-    # Static SPA mounted at /board (wins over Octop dashboard catch-all)
+    # Static SPA mounted at configured path (and /board fallback)
     # ------------------------------------------------------------------
+
+    normalized_mount = mount_path.rstrip("/") if mount_path and mount_path != "/" else "/board"
 
     @router.get("/kanban", include_in_schema=False)
     @router.get("/kanban/", include_in_schema=False)
     async def legacy_kanban_redirect() -> RedirectResponse:
-        return RedirectResponse(url="/board", status_code=302)
+        return RedirectResponse(url=normalized_mount, status_code=302)
 
     @router.get("/board", include_in_schema=False)
     @router.get("/board/", include_in_schema=False)
@@ -695,6 +698,13 @@ def build_board_router(
         if not index_path.is_file():
             return HTMLResponse("<h1>octop-board UI missing</h1>", status_code=500)
         return FileResponse(index_path, headers={"Cache-Control": "no-cache"})
+
+    if normalized_mount != "/board":
+
+        @router.get(normalized_mount, include_in_schema=False)
+        @router.get(f"{normalized_mount}/", include_in_schema=False)
+        async def custom_board_index() -> Any:
+            return await board_index()
 
     @router.get("/board/static/{file_path:path}", include_in_schema=False)
     async def board_static(file_path: str) -> Any:

@@ -11,6 +11,8 @@ DIST = ROOT / "dist"
 PLUGIN_FILES = (
     "plugin.yaml",
     "main.py",
+    "icon.png",
+    "ui/dist/settings.js",
     "LICENSE",
     "README.md",
     "README.zh-CN.md",

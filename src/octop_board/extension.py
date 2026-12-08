@@ -3,54 +3,124 @@
 from __future__ import annotations
 
 import logging
-import os
 from pathlib import Path
 from typing import Any
 
+from octop_board.config import (
+    DEFAULT_NAV_PATH,
+    BoardConfig,
+    load_config,
+    resolve_effective_db_path,
+    resolve_effective_poll_seconds,
+)
 from octop_board.dispatcher import KanbanDispatcher
 from octop_board.events import KanbanEventHub
 from octop_board.router import build_board_router
-from octop_board.store import KanbanStore, default_db_path
+from octop_board.store import KanbanStore
 
 logger = logging.getLogger(__name__)
 
 
 class BoardExtension:
-    """Server extension wiring SQLite store, REST/WS/UI routes, and async dispatcher."""
+    """Server extension wiring SQLite store, REST/WS/UI routes, sidebar nav, and async dispatcher."""
 
     def __init__(self) -> None:
         self._store: KanbanStore | None = None
         self._hub: KanbanEventHub = KanbanEventHub()
         self._dispatcher: KanbanDispatcher | None = None
         self._router_mounted = False
+        self._octop_home: Path | None = None
+        self._mounted_path: str = DEFAULT_NAV_PATH
+
+    @property
+    def octop_home(self) -> Path | None:
+        return self._octop_home
+
+    @property
+    def mounted_path(self) -> str:
+        return self._mounted_path
+
+    @property
+    def active_db_path(self) -> Path | None:
+        return self._store.db_path if self._store is not None else None
+
+    @property
+    def active_poll_seconds(self) -> float | None:
+        return self._dispatcher._poll_interval if self._dispatcher is not None else None
+
+    def _server_home(self, server: Any | None) -> Path | None:
+        if server is not None and getattr(server, "paths", None) is not None:
+            return Path(server.paths.root)
+        return self._octop_home
 
     def _ensure_store(self, server: Any | None = None) -> KanbanStore:
         if self._store is not None:
             return self._store
-        env_db = os.environ.get("OCTOP_BOARD_DB", "").strip()
-        if env_db:
-            db_path = Path(env_db).expanduser()
-        elif server is not None and getattr(server, "paths", None) is not None:
-            db_path = Path(server.paths.root) / "board.db"
-        else:
-            db_path = default_db_path()
+        home = self._server_home(server)
+        if home is not None:
+            self._octop_home = home
+        cfg = load_config(self._octop_home)
+        db_path, _env = resolve_effective_db_path(cfg, self._octop_home)
         self._store = KanbanStore(db_path)
         return self._store
 
+    def apply_runtime_config(self, cfg: BoardConfig) -> None:
+        """Apply hot-reloadable parameters (poll interval) immediately without restart."""
+        if self._dispatcher is not None:
+            poll_sec, _env = resolve_effective_poll_seconds(cfg, self._octop_home)
+            self._dispatcher._poll_interval = poll_sec
+            logger.info("octop-board: hot-updated dispatcher poll interval to %.2fs", poll_sec)
+
     def configure_app(self, app: Any, server: Any) -> None:
         store = self._ensure_store(server)
+        cfg = load_config(self._octop_home)
+        self._mounted_path = cfg.nav_path
         router = build_board_router(
             store=store,
             hub=self._hub,
             get_dispatcher=lambda: self._dispatcher,
+            mount_path=self._mounted_path,
         )
         app.include_router(router)
         self._router_mounted = True
-        logger.info("octop-board: mounted /board, /api/board/*, /ws/board (db=%s)", store.db_path)
+        logger.info(
+            "octop-board: mounted %s, /api/board/*, /ws/board (db=%s)",
+            self._mounted_path,
+            store.db_path,
+        )
+
+    def nav_items(self, server: Any, user: Any) -> list[Any]:
+        """Contribute the Octop Board sidebar entry using live persisted config."""
+        home = self._server_home(server)
+        cfg = load_config(home)
+        if not cfg.nav_enabled:
+            return []
+        try:
+            from octop.infra.extensions import ExtensionNavItem
+        except ImportError:
+            return []
+        # Serve the currently mounted route until restart so clicking never 404s.
+        active_path = self._mounted_path if self._router_mounted else cfg.nav_path
+        return [
+            ExtensionNavItem(
+                key="ext:board",
+                path=active_path,
+                label=cfg.nav_label_en or cfg.nav_label_zh or "Board",
+                labels={
+                    "zh": cfg.nav_label_zh,
+                    "en": cfg.nav_label_en,
+                },
+                icon=cfg.nav_icon,
+                group=cfg.nav_group,
+                full_page=True,
+                order=25,
+            )
+        ]
 
     async def on_startup(self, server: Any) -> None:
         store = self._ensure_store(server)
-        poll_sec = float(os.environ.get("OCTOP_BOARD_POLL_SECONDS") or "3.0")
+        cfg = load_config(self._octop_home)
+        poll_sec, _env = resolve_effective_poll_seconds(cfg, self._octop_home)
         self._dispatcher = KanbanDispatcher(
             server=server,
             store=store,
@@ -58,7 +128,7 @@ class BoardExtension:
             poll_interval=poll_sec,
         )
         await self._dispatcher.start()
-        logger.info("octop-board: dispatcher started (poll=%.1fs)", poll_sec)
+        logger.info("octop-board: dispatcher started (poll=%.2fs)", poll_sec)
 
     async def on_shutdown(self, server: Any) -> None:
         if self._dispatcher is not None:
