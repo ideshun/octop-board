@@ -324,12 +324,23 @@ def build_telemetry_snapshot(
     }
     services = getattr(server, "services", None)
     usage_repo = getattr(services, "usage_repo", None) if services is not None else None
+    server_cfg = getattr(server, "config", None) or (
+        getattr(services, "config", None) if services is not None else None
+    )
+    server_tz = str(getattr(server_cfg, "default_timezone", None) or "UTC")
     if usage_repo is not None and callable(getattr(usage_repo, "summary", None)):
         for window_name, target in (("today", usage_today), ("last_7d", usage_7d)):
             try:
-                res = usage_repo.summary(user_id=user.id, window=window_name)
-                totals = res.get("totals") if isinstance(res, dict) else None
-                if isinstance(totals, dict):
+                try:
+                    res = usage_repo.summary(
+                        user_id=user.id,
+                        window=window_name,
+                        timezone=server_tz,
+                    )
+                except TypeError:
+                    res = usage_repo.summary(user_id=user.id, window=window_name)
+                if isinstance(res, dict):
+                    totals = res.get("totals") if isinstance(res.get("totals"), dict) else res
                     target["total_tokens"] = int(totals.get("total_tokens", 0) or 0)
                     target["input_tokens"] = int(totals.get("input_tokens", 0) or 0)
                     target["output_tokens"] = int(totals.get("output_tokens", 0) or 0)

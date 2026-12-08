@@ -147,7 +147,12 @@ def test_router_api_sessions_and_static_spa(tmp_path: Path) -> None:
                 get=lambda tid: fake_thread if tid == "thr_live_001" else None,
             ),
             usage_repo=SimpleNamespace(
-                summary=lambda **kw: {"totals": {"total_tokens": 1234, "turns": 5}},
+                summary=lambda **kw: {
+                    "total_tokens": 1234,
+                    "input_tokens": 900,
+                    "output_tokens": 334,
+                    "turns": 5,
+                },
                 thread_totals=lambda **kw: {"total_tokens": 420, "input_tokens": 300, "output_tokens": 120},
             ),
             settings_repo=None,

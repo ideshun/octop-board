@@ -26,14 +26,14 @@
         <div class="page-title-actions">
           <div class="segmented-tabs" role="tablist" aria-label="视图切换">
             <button id="tabKanban" class="seg-tab active" role="tab" aria-selected="true" data-view="kanban">
-              看板
+              任务编排
             </button>
             <button id="tabSessions" class="seg-tab" role="tab" aria-selected="false" data-view="sessions">
               会话监控
               <span id="sessionsActiveBadge" class="tab-badge hidden">0</span>
             </button>
           </div>
-          <button id="btnThemeToggle" class="btn btn-ghost btn-sm standalone-only" title="切换深浅主题">主题</button>
+          <button id="btnThemeToggle" class="btn btn-ghost btn-sm standalone-only" data-tip="切换深浅主题">主题</button>
           <button id="btnNewCard" class="btn btn-primary">+ 新建任务</button>
         </div>
       </header>
@@ -43,8 +43,8 @@
         <div class="control-bar-left">
           <div class="board-switcher">
             <select id="boardSelect" class="select-input" aria-label="选择看板"></select>
-            <button id="btnNewBoard" class="btn btn-ghost btn-sm" title="新建看板">+ 看板</button>
-            <button id="btnBoardSettings" class="btn btn-ghost btn-sm" title="看板设置">设置</button>
+            <button id="btnBoardSettings" class="btn btn-ghost btn-sm" data-tip="配置当前看板的 WIP 并发上限、自动派发与 AI 拆解专家">设置</button>
+            <button id="btnNewBoard" class="btn btn-ghost btn-sm" data-tip="创建一个新的独立任务看板">+ 新建看板</button>
           </div>
 
           <span class="bar-divider" aria-hidden="true"></span>
@@ -65,14 +65,14 @@
         </div>
 
         <div class="control-bar-right">
-          <button id="btnLayoutToggle" class="btn btn-ghost btn-sm" title="切换两排总览 / 单排宽屏">两排视图</button>
-          <button id="btnVoiceToggle" class="btn btn-voice btn-sm" title="开启或静音语音播报（首次点击自动解锁浏览器音频）">
+          <button id="btnLayoutToggle" class="btn btn-ghost btn-sm" data-tip="切换两排总览（4+3列）或单排横向宽屏视图">两排视图</button>
+          <button id="btnVoiceToggle" class="btn btn-voice btn-sm" data-tip="开启或静音实时语音播报（状态会自动持久化保存）">
             <span id="voiceIcon">🔇</span>
             <span id="voiceLabel">开启播报</span>
           </button>
-          <button id="btnVoiceSettings" class="btn btn-ghost btn-sm" title="语音播报配置">语音</button>
-          <button id="btnToggleFeed" class="btn btn-ghost btn-sm" title="展开/收起实时活动流">
-            活动流 <span id="feedUnreadBadge" class="tab-badge hidden">0</span>
+          <button id="btnVoiceSettings" class="btn btn-ghost btn-sm" data-tip="配置播报引擎、语速、分专家音色、分级策略与勿扰时段">语音配置</button>
+          <button id="btnToggleFeed" class="btn btn-ghost btn-sm" data-tip="展开/收起右侧实时执行动态（记录派发、拆解、完成与阻塞事件）">
+            执行动态 <span id="feedUnreadBadge" class="tab-badge hidden">0</span>
           </button>
         </div>
       </section>
@@ -81,32 +81,32 @@
       <section class="telemetry-strip" id="telemetryStrip" aria-label="实时态势与专家状态">
         <div class="telemetry-row">
           <div class="kpi-inline">
-            <div class="kpi-pill">
+            <div class="kpi-pill" data-tip="当前可访问的在线专家数 / 正在执行任务或会话的忙碌专家数">
               <span class="kpi-k">在线 / 忙碌</span>
               <span class="kpi-v" id="kpiAgents">- / -</span>
             </div>
-            <div class="kpi-pill">
+            <div class="kpi-pill" data-tip="当前看板中处于「执行中」与「待验收」状态的任务卡数量">
               <span class="kpi-k">执行中 / 待验收</span>
               <span class="kpi-v" id="kpiActive">- / -</span>
             </div>
-            <div class="kpi-pill" id="kpiBlockedWrap">
+            <div class="kpi-pill" id="kpiBlockedWrap" data-tip="执行出错或专家上报卡点的阻塞任务数量">
               <span class="kpi-k">阻塞告警</span>
               <span class="kpi-v" id="kpiBlocked">0</span>
             </div>
-            <div class="kpi-pill">
+            <div class="kpi-pill" data-tip="当前正在流式运行的活跃会话数 / 最近可见会话总数">
               <span class="kpi-k">活跃会话</span>
               <span class="kpi-v" id="kpiSessions">0</span>
             </div>
-            <div class="kpi-pill">
+            <div class="kpi-pill" data-tip="当前账号下所有专家今日 / 近 7 天累计消耗的总 Token（统计自 Octop 用量账单）">
               <span class="kpi-k">今日 / 7日 Token</span>
               <span class="kpi-v" id="kpiTokens">0 / 0</span>
             </div>
-            <div class="kpi-pill">
+            <div class="kpi-pill" data-tip="已启用的定时任务数 / 定时任务总数">
               <span class="kpi-k">定时任务</span>
               <span class="kpi-v" id="kpiCron">0 / 0</span>
             </div>
           </div>
-          <button id="btnToggleStrip" class="btn btn-ghost btn-xs" title="展开或折叠专家状态栏">收起专家栏</button>
+          <button id="btnToggleStrip" class="btn btn-ghost btn-xs" data-tip="展开或折叠下方专家实时状态栏">收起专家栏</button>
         </div>
 
         <div class="agent-rail" id="agentRail" aria-label="专家实时状态矩阵"></div>
@@ -143,20 +143,20 @@
         </section>
 
         <!-- Edge handle to reopen Live Feed when collapsed -->
-        <button id="btnFeedEdgeOpen" class="feed-edge-handle hidden" title="展开实时活动流" aria-label="展开实时活动流">
-          <span>活动流</span>
+        <button id="btnFeedEdgeOpen" class="feed-edge-handle hidden" data-tip="展开实时执行动态" aria-label="展开实时执行动态">
+          <span>执行动态</span>
         </button>
 
         <!-- Collapsible Live Feed Panel -->
-        <aside class="feed-panel collapsed" id="feedPanel" aria-label="实时活动流">
+        <aside class="feed-panel collapsed" id="feedPanel" aria-label="实时执行动态">
           <div class="feed-header">
             <div class="feed-header-left">
-              <h3>实时活动流</h3>
+              <h3>执行动态</h3>
               <span id="feedCountLabel" class="muted">0</span>
             </div>
             <div class="feed-header-actions">
-              <button id="btnRefreshAll" class="btn btn-ghost btn-xs" title="刷新全部数据">刷新</button>
-              <button id="btnCloseFeed" class="icon-btn" title="收起活动流" aria-label="收起活动流">✕</button>
+              <button id="btnRefreshAll" class="btn btn-ghost btn-xs" data-tip="刷新全部数据">刷新</button>
+              <button id="btnCloseFeed" class="icon-btn" data-tip="收起执行动态" aria-label="收起执行动态">✕</button>
             </div>
           </div>
           <div id="feedList" class="feed-list"></div>

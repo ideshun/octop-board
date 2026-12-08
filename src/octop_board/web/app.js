@@ -202,61 +202,62 @@ const LOCALE_TITLES = {
   zh: {
     title: "看板",
     subtitle: "多专家异步任务编排、实时会话监控与语音播报",
-    tabKanban: "看板",
+    tabKanban: "任务编排",
     tabSessions: "会话监控",
     newCard: "+ 新建任务",
   },
   en: {
     title: "Board",
-    subtitle: "Multi-agent async task board, live session monitor & voice announcer",
-    tabKanban: "Board",
+    subtitle: "Multi-agent async task orchestration, live session monitor & voice announcer",
+    tabKanban: "Agent Loop",
     tabSessions: "Sessions",
     newCard: "+ New Task",
   },
   ja: {
     title: "ボード",
-    subtitle: "マルチエージェント非同期タスクボード・ライブセッション監視・音声通知",
-    tabKanban: "ボード",
+    subtitle: "マルチエージェント非同期タスク編成・ライブセッション監視・音声通知",
+    tabKanban: "タスク編成",
     tabSessions: "セッション",
     newCard: "+ 新規タスク",
   },
   ko: {
     title: "보드",
-    subtitle: "멀티 에이전트 비동기 작업 보드, 실시간 세션 모니터 및 음성 알림",
-    tabKanban: "보드",
+    subtitle: "멀티 에이전트 비동기 작업 오케스트레이션, 실시간 세션 모니터 및 음성 알림",
+    tabKanban: "작업 오케스트레이션",
     tabSessions: "세션",
     newCard: "+ 새 작업",
   },
   fr: {
     title: "Tableau",
-    subtitle: "Tableau de tâches multi-agents, suivi des sessions et annonces vocales",
-    tabKanban: "Tableau",
+    subtitle: "Orchestration multi-agents, suivi des sessions et annonces vocales",
+    tabKanban: "Agent Loop",
     tabSessions: "Sessions",
     newCard: "+ Nouvelle tâche",
   },
   de: {
     title: "Board",
-    subtitle: "Multi-Agent-Aufgabenboard, Live-Sitzungsmonitor & Sprachansagen",
-    tabKanban: "Board",
+    subtitle: "Multi-Agent-Aufgabenorchestrierung, Live-Sitzungsmonitor & Sprachansagen",
+    tabKanban: "Agent Loop",
     tabSessions: "Sitzungen",
     newCard: "+ Neue Aufgabe",
   },
   es: {
     title: "Tablero",
-    subtitle: "Tablero asíncrono multi-agente, monitor de sesiones y avisos de voz",
-    tabKanban: "Tablero",
+    subtitle: "Orquestación multi-agente, monitor de sesiones y avisos de voz",
+    tabKanban: "Agent Loop",
     tabSessions: "Sesiones",
     newCard: "+ Nueva tarea",
   },
 };
 
 function applyLocaleHeader(rawLocale) {
+  const storedOctopLocale = localStorage.getItem("octop:ui-locale");
   const base = String(
-    rawLocale || localStorage.getItem("i18nextLng") || navigator.language || "zh",
+    rawLocale || storedOctopLocale || localStorage.getItem("i18nextLng") || "zh",
   )
     .toLowerCase()
     .split(/[-_]/)[0];
-  const copy = LOCALE_TITLES[base] || LOCALE_TITLES.en;
+  const copy = LOCALE_TITLES[base] || LOCALE_TITLES.zh;
   const titleEl = document.getElementById("pageTitle");
   const subEl = document.getElementById("pageSubtitle");
   const tabKanban = document.getElementById("tabKanban");
@@ -449,6 +450,77 @@ const announcer = new VoiceAnnouncer({
 // Data Loading & WebSocket
 // ---------------------------------------------------------------------------
 
+const VOICE_ENABLED_STORAGE_KEY = "octop_board_voice_enabled";
+
+function restorePersistedVoiceState() {
+  const stored = localStorage.getItem(VOICE_ENABLED_STORAGE_KEY);
+  const dbEnabled = state.voiceSettings?.enabled;
+  if (stored === "1" && dbEnabled !== false) {
+    if (announcer.muted) announcer.enablePersisted();
+  } else if (stored === "0" || dbEnabled === false) {
+    if (!announcer.muted) announcer.mute();
+  }
+}
+
+function initFloatingTooltips() {
+  const tip = document.createElement("div");
+  tip.id = "boardTooltip";
+  tip.className = "board-tooltip";
+  tip.setAttribute("role", "tooltip");
+  document.body.appendChild(tip);
+
+  let activeTarget = null;
+  const positionTip = (el) => {
+    const rect = el.getBoundingClientRect();
+    const tipRect = tip.getBoundingClientRect();
+    const gap = 8;
+    let top = rect.top - tipRect.height - gap;
+    if (top < 8) {
+      top = rect.bottom + gap;
+    }
+    let left = rect.left + (rect.width - tipRect.width) / 2;
+    left = Math.max(8, Math.min(window.innerWidth - tipRect.width - 8, left));
+    tip.style.top = `${Math.round(top)}px`;
+    tip.style.left = `${Math.round(left)}px`;
+  };
+  const showTip = (el) => {
+    const text = el?.getAttribute?.("data-tip");
+    if (!text) return;
+    activeTarget = el;
+    tip.textContent = text;
+    tip.classList.add("visible");
+    positionTip(el);
+  };
+  const hideTip = () => {
+    activeTarget = null;
+    tip.classList.remove("visible");
+  };
+
+  document.addEventListener("mouseover", (e) => {
+    const target = e.target.closest?.("[data-tip]");
+    if (target) showTip(target);
+    else if (activeTarget) hideTip();
+  });
+  document.addEventListener("mouseout", (e) => {
+    if (!activeTarget) return;
+    const related = e.relatedTarget?.closest?.("[data-tip]");
+    if (related !== activeTarget) hideTip();
+  });
+  document.addEventListener("focusin", (e) => {
+    const target = e.target.closest?.("[data-tip]");
+    if (target) showTip(target);
+  });
+  document.addEventListener("focusout", () => hideTip());
+  document.addEventListener("mousedown", () => hideTip());
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (activeTarget) hideTip();
+    },
+    true,
+  );
+}
+
 async function loadBootstrap(boardId = state.activeBoardId) {
   const qs = boardId ? `?board_id=${encodeURIComponent(boardId)}` : "";
   const data = await apiFetch(`/api/board/bootstrap${qs}`);
@@ -462,6 +534,7 @@ async function loadBootstrap(boardId = state.activeBoardId) {
   state.models = data.models || [];
   state.telemetry = data.telemetry || null;
   state.voiceSettings = data.voice_settings || null;
+  restorePersistedVoiceState();
   renderAll();
 }
 
@@ -845,29 +918,29 @@ function renderCardHtml(c, agentsById) {
         <div class="card-quick-actions">
           ${
             c.column === "triage" && !isRunning
-              ? `<button class="btn btn-ghost btn-xs" data-decompose-id="${esc(c.id)}" title="AI 智能拆解为子任务">🪄</button>`
+              ? `<button class="btn btn-ghost btn-xs" data-decompose-id="${esc(c.id)}" data-tip="AI 智能拆解：调用专家将此任务拆分为带依赖的子任务卡">🪄 拆解</button>`
               : ""
           }
           ${
             c.assignee_type === "agent" && !isRunning && c.column !== "done"
-              ? `<button class="btn btn-ghost btn-xs" data-dispatch-id="${esc(c.id)}" title="立即派发给专家">▶</button>`
+              ? `<button class="btn btn-ghost btn-xs" data-dispatch-id="${esc(c.id)}" data-tip="立即派发给指派专家执行">▶</button>`
               : ""
           }
           ${
             !isRunning && c.column !== "done"
-              ? `<button class="btn btn-ghost btn-xs" data-complete-id="${esc(c.id)}" title="直接标记为已完成">✓</button>`
+              ? `<button class="btn btn-ghost btn-xs" data-complete-id="${esc(c.id)}" data-tip="直接标记此任务为已完成">✓</button>`
               : ""
           }
           ${
             isRunning && c.run_status !== "decomposing"
-              ? `<button class="btn btn-warn btn-xs" data-cancel-id="${esc(c.id)}" title="停止执行">■</button>`
+              ? `<button class="btn btn-warn btn-xs" data-cancel-id="${esc(c.id)}" data-tip="中止当前正在执行的专家任务">■</button>`
               : ""
           }
           ${
             c.thread_id && c.assignee_id
               ? `<a class="btn btn-ghost btn-xs" href="/chat/${encodeURIComponent(
                   c.assignee_id
-                )}/${encodeURIComponent(c.thread_id)}" target="_blank" rel="noopener" title="打开专家会话" data-stop-click="1">↗</a>`
+                )}/${encodeURIComponent(c.thread_id)}" target="_blank" rel="noopener" data-tip="打开关联的专家对话线程" data-stop-click="1">↗</a>`
               : ""
           }
         </div>
@@ -1464,6 +1537,10 @@ function bindStaticEvents() {
     });
   }
   applyLocaleHeader();
+  initFloatingTooltips();
+  if (localStorage.getItem(VOICE_ENABLED_STORAGE_KEY) === "1") {
+    announcer.enablePersisted();
+  }
 
   document.querySelectorAll("[data-view]").forEach((btn) => {
     btn.addEventListener("click", () => setView(btn.dataset.view));
@@ -1530,9 +1607,19 @@ function bindStaticEvents() {
     if (state.view === "sessions") renderSessions();
   });
 
-  document.getElementById("btnVoiceToggle").addEventListener("click", () => {
+  document.getElementById("btnVoiceToggle").addEventListener("click", async () => {
     const active = announcer.toggle();
-    showToast(active ? "语音播报已开启（自动解锁音频）" : "语音播报已静音", "info");
+    localStorage.setItem(VOICE_ENABLED_STORAGE_KEY, active ? "1" : "0");
+    showToast(active ? "语音播报已开启（状态已保存）" : "语音播报已静音（状态已保存）", "info");
+    try {
+      const payload = { ...(state.voiceSettings || {}), enabled: active };
+      state.voiceSettings = await apiFetch("/api/board/voice/settings", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      /* localStorage already persisted locally */
+    }
   });
   document.getElementById("btnStopSpeaking").addEventListener("click", () => announcer.stopCurrent());
   document.getElementById("btnVoiceSettings").addEventListener("click", openVoiceModal);

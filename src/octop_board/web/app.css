@@ -1094,6 +1094,34 @@ html.is-embedded .standalone-only {
 .toast.toast-success { border-left: 3px solid var(--fn-success); }
 .toast.toast-warn { border-left: 3px solid var(--fn-warning); }
 
+/* Floating instant tooltip (works reliably inside iframes & overflow-hidden cards) */
+.board-tooltip {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  max-width: 280px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: rgba(17, 24, 39, 0.94);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 1.45;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  word-break: break-word;
+}
+html[data-theme="dark"] .board-tooltip {
+  background: #333742;
+  color: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.board-tooltip.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 @media (max-width: 1180px) {
   .board-row-top { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .board-row-bottom { grid-template-columns: repeat(2, minmax(0, 1fr)); }

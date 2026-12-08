@@ -27,7 +27,7 @@ export class VoiceAnnouncer {
     this._abortCtrl = null;
   }
 
-  unlockAndEnable() {
+  unlockAndEnable({ silent = false } = {}) {
     this.muted = false;
     this.unlocked = true;
     try {
@@ -38,13 +38,34 @@ export class VoiceAnnouncer {
           void this._audioCtx.resume();
         }
       }
-      // Play a tiny chime to confirm unlock
-      this._playTone(660, 0.06);
+      if (!silent) {
+        // Play a tiny chime to confirm unlock
+        this._playTone(660, 0.06);
+      }
     } catch {
       /* ignore unlock errors */
     }
     this._emitState();
     this._pump();
+  }
+
+  /** Restore a persisted "enabled" state across reloads and unlock audio on first gesture. */
+  enablePersisted() {
+    this.muted = false;
+    this._emitState();
+    if (!this.unlocked && !this._gestureHooked) {
+      this._gestureHooked = true;
+      const onGesture = () => {
+        this._gestureHooked = false;
+        window.removeEventListener("pointerdown", onGesture, true);
+        window.removeEventListener("keydown", onGesture, true);
+        if (!this.muted) {
+          this.unlockAndEnable({ silent: true });
+        }
+      };
+      window.addEventListener("pointerdown", onGesture, true);
+      window.addEventListener("keydown", onGesture, true);
+    }
   }
 
   mute() {
