@@ -6,8 +6,8 @@ import logging
 import time
 from typing import Any
 
-from octop_kanban.models import COLUMNS
-from octop_kanban.store import KanbanStore
+from octop_board.models import COLUMNS
+from octop_board.store import KanbanStore
 
 logger = logging.getLogger(__name__)
 
@@ -32,19 +32,96 @@ def list_accessible_agent_rows(server: Any, user: Any) -> list[Any]:
     return list(by_id.values())
 
 
+def _collect_agent_sessions(
+    *,
+    server: Any,
+    user: Any,
+    agent_rows: list[Any],
+    active_thread_ids: set[str],
+    cards: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Aggregate live & recent Octop threads across all accessible agents."""
+    services = getattr(server, "services", None)
+    thread_repo = getattr(services, "thread_repo", None) if services is not None else None
+    usage_repo = getattr(services, "usage_repo", None) if services is not None else None
+    list_visible = getattr(thread_repo, "list_visible", None) if thread_repo is not None else None
+    thread_totals_fn = getattr(usage_repo, "thread_totals", None) if usage_repo is not None else None
+    if not callable(list_visible):
+        return []
+
+    card_by_thread: dict[str, dict[str, Any]] = {}
+    for card in cards:
+        tid = str(card.get("thread_id") or "").strip()
+        if tid:
+            card_by_thread[tid] = card
+
+    sessions: list[dict[str, Any]] = []
+    for row in agent_rows:
+        agent_id = str(row.agent_id)
+        agent_name = str(getattr(row, "name", None) or agent_id)
+        agent_state = str(getattr(row, "last_state", None) or "stopped")
+        try:
+            threads = list_visible(agent_id=agent_id, user_id=user.id, limit=8)
+        except Exception:
+            logger.debug("kanban list_visible failed for agent=%s", agent_id, exc_info=True)
+            continue
+
+        for th in threads:
+            tid = str(getattr(th, "thread_id", "") or "").strip()
+            if not tid:
+                continue
+            last_active = int(getattr(th, "last_active", 0) or 0)
+            is_active = tid in active_thread_ids
+            linked_card = card_by_thread.get(tid)
+            # Skip completely untouched empty threads unless active or linked to a card
+            if last_active <= 0 and not is_active and linked_card is None:
+                continue
+
+            total_tokens = 0
+            if callable(thread_totals_fn):
+                try:
+                    totals = thread_totals_fn(agent_id=agent_id, thread_id=tid)
+                    if isinstance(totals, dict):
+                        total_tokens = int(totals.get("total_tokens", 0) or 0)
+                except Exception:
+                    pass
+
+            channel_type = str(getattr(th, "channel_type", None) or "dashboard")
+            title = str(getattr(th, "title", None) or "").strip() or f"会话 {tid[:10]}"
+            sessions.append(
+                {
+                    "thread_id": tid,
+                    "agent_id": agent_id,
+                    "agent_name": agent_name,
+                    "agent_state": agent_state,
+                    "title": title,
+                    "channel_type": channel_type,
+                    "session_key": str(getattr(th, "session_key", None) or ""),
+                    "active": is_active,
+                    "last_active": last_active,
+                    "created_at": int(getattr(th, "created_at", 0) or 0),
+                    "total_tokens": total_tokens,
+                    "linked_card_id": linked_card["id"] if linked_card else "",
+                    "linked_card_column": linked_card["column"] if linked_card else "",
+                }
+            )
+
+    sessions.sort(key=lambda s: (0 if s["active"] else 1, -(s["last_active"] or s["created_at"])))
+    return sessions[:80]
+
+
 def serialize_agent_summary(
     server: Any,
     row: Any,
     *,
     running_cards: list[dict[str, Any]],
-    active_thread_ids: set[str],
+    sessions_for_agent: list[dict[str, Any]],
 ) -> dict[str, Any]:
     agent_id = str(row.agent_id)
     state = str(getattr(row, "last_state", None) or "stopped")
     assigned_active = [c for c in running_cards if c.get("assignee_id") == agent_id]
-    active_threads_for_agent = [
-        c["thread_id"] for c in assigned_active if c.get("thread_id") in active_thread_ids
-    ]
+    active_sessions = [s for s in sessions_for_agent if s["active"]]
+    latest_session = sessions_for_agent[0] if sessions_for_agent else None
     kind = str(getattr(row, "kind", None) or "expert")
     icon_url = None
     try:
@@ -67,7 +144,7 @@ def serialize_agent_summary(
         "description": str(getattr(row, "description", None) or ""),
         "kind": kind,
         "state": state,
-        "busy": bool(assigned_active or active_threads_for_agent),
+        "busy": bool(assigned_active or active_sessions),
         "last_error": getattr(row, "last_error", None) or "",
         "default_model": getattr(row, "default_model", None) or "",
         "icon": getattr(row, "icon", None) or "",
@@ -76,6 +153,11 @@ def serialize_agent_summary(
         "color": getattr(row, "color", None) or "",
         "running_card_ids": [c["id"] for c in assigned_active],
         "running_card_titles": [c["title"] for c in assigned_active],
+        "active_session_count": len(active_sessions),
+        "recent_session_count": len(sessions_for_agent),
+        "latest_thread_id": latest_session["thread_id"] if latest_session else "",
+        "latest_thread_title": latest_session["title"] if latest_session else "",
+        "latest_active_at": latest_session["last_active"] if latest_session else 0,
     }
 
 
@@ -113,7 +195,7 @@ def build_telemetry_snapshot(
     user: Any,
     board_id: str | None = None,
 ) -> dict[str, Any]:
-    """Assemble combined Kanban + Mission Control telemetry for *user*."""
+    """Assemble combined Kanban + Mission Control + Agent Sessions telemetry for *user*."""
     cards = store.list_cards(user_id=user.id, board_id=board_id)
     running_cards = [c for c in cards if c.get("run_status") in ("running", "queued")]
 
@@ -126,12 +208,23 @@ def build_telemetry_snapshot(
             active_turns = set(raw_active)
 
     agent_rows = list_accessible_agent_rows(server, user)
+    all_sessions = _collect_agent_sessions(
+        server=server,
+        user=user,
+        agent_rows=agent_rows,
+        active_thread_ids=active_turns,
+        cards=cards,
+    )
+    sessions_by_agent: dict[str, list[dict[str, Any]]] = {}
+    for sess in all_sessions:
+        sessions_by_agent.setdefault(sess["agent_id"], []).append(sess)
+
     agents = [
         serialize_agent_summary(
             server,
             row,
             running_cards=running_cards,
-            active_thread_ids=active_turns,
+            sessions_for_agent=sessions_by_agent.get(str(row.agent_id), []),
         )
         for row in agent_rows
     ]
@@ -144,8 +237,18 @@ def build_telemetry_snapshot(
             column_counts[col] += 1
 
     # Usage totals (today + 7d) for this user
-    usage_today: dict[str, int] = {"total_tokens": 0, "input_tokens": 0, "output_tokens": 0, "turns": 0}
-    usage_7d: dict[str, int] = {"total_tokens": 0, "input_tokens": 0, "output_tokens": 0, "turns": 0}
+    usage_today: dict[str, int] = {
+        "total_tokens": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "turns": 0,
+    }
+    usage_7d: dict[str, int] = {
+        "total_tokens": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "turns": 0,
+    }
     services = getattr(server, "services", None)
     usage_repo = getattr(services, "usage_repo", None) if services is not None else None
     if usage_repo is not None and callable(getattr(usage_repo, "summary", None)):
@@ -197,11 +300,14 @@ def build_telemetry_snapshot(
     return {
         "ts": time.time(),
         "agents": agents,
+        "sessions": all_sessions,
         "summary": {
             "agents_total": len(agents),
             "agents_online": sum(1 for a in agents if a["state"] == "running"),
             "agents_busy": sum(1 for a in agents if a["busy"]),
             "active_turns": len(active_turns),
+            "sessions_total": len(all_sessions),
+            "sessions_active": sum(1 for s in all_sessions if s["active"]),
             "cards_total": len(cards),
             "cards_in_progress": column_counts["in_progress"],
             "cards_review": column_counts["review"],

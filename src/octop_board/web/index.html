@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Octop Board · 控制总台</title>
+  <link rel="stylesheet" href="/board/static/app.css" />
+</head>
+<body>
+  <div id="app" class="app-layout">
+    <!-- Octop-style Left Sidebar Rail -->
+    <aside id="navRail" class="nav-rail collapsed" aria-label="主导航">
+      <div class="nav-rail-top">
+        <a class="nav-brand" href="/chat" title="Octop">
+          <span class="nav-brand-mark" aria-hidden="true">O</span>
+          <span class="nav-label nav-brand-text">Octop</span>
+        </a>
+        <button id="btnNavToggle" class="nav-collapse-btn" title="展开/收起导航" aria-label="展开或收起导航">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+      </div>
+
+      <nav class="nav-items">
+        <a class="nav-item" href="/chat" title="对话">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span class="nav-label">对话</span>
+        </a>
+        <a class="nav-item" href="/experts" title="专家">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+          <span class="nav-label">专家</span>
+        </a>
+        <a class="nav-item active" href="/board" title="控制总台 (Board)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
+          <span class="nav-label">控制总台</span>
+        </a>
+        <a class="nav-item" href="/tasks" title="定时任务">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M10 2h4"/></svg>
+          <span class="nav-label">定时任务</span>
+        </a>
+        <a class="nav-item" href="/token-usage" title="用量统计">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+          <span class="nav-label">用量统计</span>
+        </a>
+        <a class="nav-item" href="/admin/plugins" title="插件管理">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
+          <span class="nav-label">插件管理</span>
+        </a>
+      </nav>
+
+      <div class="nav-rail-bottom">
+        <button id="btnThemeToggle" class="nav-item nav-btn" title="切换深浅主题">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <span class="nav-label">切换主题</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Page Shell -->
+    <div class="main-shell">
+      <!-- PageShell Header -->
+      <header class="page-header">
+        <div class="header-left">
+          <div class="segmented-tabs" role="tablist" aria-label="视图切换">
+            <button id="tabKanban" class="seg-tab active" role="tab" aria-selected="true" data-view="kanban">
+              任务看板
+            </button>
+            <button id="tabSessions" class="seg-tab" role="tab" aria-selected="false" data-view="sessions">
+              会话监控
+              <span id="sessionsActiveBadge" class="tab-badge hidden">0</span>
+            </button>
+          </div>
+
+          <div class="board-switcher">
+            <select id="boardSelect" class="select-input" aria-label="选择看板"></select>
+            <button id="btnNewBoard" class="btn btn-ghost btn-sm" title="新建看板">+ 看板</button>
+            <button id="btnBoardSettings" class="btn btn-ghost btn-sm" title="看板设置">设置</button>
+          </div>
+        </div>
+
+        <div class="header-right">
+          <div class="filter-bar">
+            <input id="searchInput" class="search-input" type="search" placeholder="搜索任务 / 会话 / 专家…" />
+            <select id="filterAgent" class="select-input select-sm" aria-label="按专家筛选">
+              <option value="">全部专家</option>
+            </select>
+            <select id="filterPriority" class="select-input select-sm" aria-label="按优先级筛选">
+              <option value="">全部优先级</option>
+              <option value="urgent">紧急</option>
+              <option value="high">高</option>
+              <option value="medium">中</option>
+              <option value="low">低</option>
+            </select>
+          </div>
+
+          <button id="btnLayoutToggle" class="btn btn-ghost btn-sm" title="切换两排总览 / 单排宽屏">两排视图</button>
+          <span id="wsBadge" class="ws-pill ws-connecting" title="实时推送连接状态">
+            <span class="ws-dot"></span><span id="wsBadgeText">连接中</span>
+          </span>
+          <button id="btnVoiceToggle" class="btn btn-voice btn-sm" title="开启或静音语音播报（首次点击自动解锁浏览器音频）">
+            <span id="voiceIcon">🔇</span>
+            <span id="voiceLabel">开启播报</span>
+          </button>
+          <button id="btnVoiceSettings" class="btn btn-ghost btn-sm" title="语音播报配置">语音</button>
+          <button id="btnToggleFeed" class="btn btn-ghost btn-sm" title="展开/收起实时活动流">
+            活动流 <span id="feedUnreadBadge" class="tab-badge hidden">0</span>
+          </button>
+          <button id="btnNewCard" class="btn btn-primary btn-sm">+ 新建任务</button>
+        </div>
+      </header>
+
+      <!-- Collapsible Telemetry & Agent Fleet Strip -->
+      <section class="telemetry-strip" id="telemetryStrip" aria-label="实时态势与专家状态">
+        <div class="telemetry-row">
+          <div class="kpi-inline">
+            <div class="kpi-pill">
+              <span class="kpi-k">在线 / 忙碌</span>
+              <span class="kpi-v" id="kpiAgents">- / -</span>
+            </div>
+            <div class="kpi-pill">
+              <span class="kpi-k">执行中 / 待验收</span>
+              <span class="kpi-v" id="kpiActive">- / -</span>
+            </div>
+            <div class="kpi-pill" id="kpiBlockedWrap">
+              <span class="kpi-k">阻塞告警</span>
+              <span class="kpi-v" id="kpiBlocked">0</span>
+            </div>
+            <div class="kpi-pill">
+              <span class="kpi-k">活跃会话</span>
+              <span class="kpi-v" id="kpiSessions">0</span>
+            </div>
+            <div class="kpi-pill">
+              <span class="kpi-k">今日 / 7日 Token</span>
+              <span class="kpi-v" id="kpiTokens">0 / 0</span>
+            </div>
+            <div class="kpi-pill">
+              <span class="kpi-k">定时任务</span>
+              <span class="kpi-v" id="kpiCron">0 / 0</span>
+            </div>
+          </div>
+          <button id="btnToggleStrip" class="btn btn-ghost btn-xs" title="展开或折叠专家状态栏">收起专家栏</button>
+        </div>
+
+        <div class="agent-rail" id="agentRail" aria-label="专家实时状态矩阵"></div>
+      </section>
+
+      <!-- Speaking Now Banner -->
+      <div id="speakingBanner" class="speaking-banner hidden">
+        <span class="speaking-wave">🔊</span>
+        <span id="speakingText" class="speaking-text"></span>
+        <button id="btnStopSpeaking" class="btn btn-ghost btn-xs">停止播报</button>
+      </div>
+
+      <!-- Main Workspace -->
+      <main class="workspace">
+        <!-- View 1: Kanban Board (Default 2-row grid with per-column internal scroll) -->
+        <section id="kanbanView" class="board-viewport layout-two-row" aria-label="任务看板"></section>
+
+        <!-- View 2: Live Agent Sessions Monitor (OpenClaw Fleet & Sessions style) -->
+        <section id="sessionsView" class="sessions-viewport hidden" aria-label="专家会话监控">
+          <div class="sessions-toolbar">
+            <div class="sessions-toolbar-left">
+              <span class="section-title">各专家实时与最近会话</span>
+              <span class="muted" id="sessionsSubtitle">点击「打开会话」直达对话，或「转为任务」纳入看板追踪</span>
+            </div>
+            <div class="sessions-toolbar-right">
+              <label class="checkbox-label">
+                <input id="onlyActiveSessions" type="checkbox" />
+                <span>仅看进行中</span>
+              </label>
+              <button id="btnRefreshSessions" class="btn btn-ghost btn-sm">刷新会话</button>
+            </div>
+          </div>
+          <div id="sessionsList" class="sessions-grid"></div>
+        </section>
+
+        <!-- Edge handle to reopen Live Feed when collapsed -->
+        <button id="btnFeedEdgeOpen" class="feed-edge-handle hidden" title="展开实时活动流" aria-label="展开实时活动流">
+          <span>活动流</span>
+        </button>
+
+        <!-- Collapsible Live Feed Panel -->
+        <aside class="feed-panel collapsed" id="feedPanel" aria-label="实时活动流">
+          <div class="feed-header">
+            <div class="feed-header-left">
+              <h3>实时活动流</h3>
+              <span id="feedCountLabel" class="muted">0</span>
+            </div>
+            <div class="feed-header-actions">
+              <button id="btnRefreshAll" class="btn btn-ghost btn-xs" title="刷新全部数据">刷新</button>
+              <button id="btnCloseFeed" class="icon-btn" title="收起活动流" aria-label="收起活动流">✕</button>
+            </div>
+          </div>
+          <div id="feedList" class="feed-list"></div>
+        </aside>
+      </main>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastStack" class="toast-stack"></div>
+
+    <!-- Auth Required Overlay -->
+    <div id="authOverlay" class="modal-backdrop hidden">
+      <div class="modal modal-sm">
+        <div class="modal-header">
+          <h3>需要登录 Octop</h3>
+        </div>
+        <div class="modal-body">
+          <p class="muted">未检测到有效的 Octop 登录凭证。请先在 Octop 主站登录后再返回本控制总台。</p>
+        </div>
+        <div class="modal-footer">
+          <a href="/login" class="btn btn-primary">前往登录</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Card Create / Edit / Detail Modal -->
+    <div id="cardModal" class="modal-backdrop hidden">
+      <div class="modal modal-lg">
+        <div class="modal-header">
+          <h3 id="cardModalTitle">新建任务</h3>
+          <button class="icon-btn" data-close="cardModal" aria-label="关闭">✕</button>
+        </div>
+        <form id="cardForm" class="modal-body">
+          <input type="hidden" id="cardId" />
+          <div class="form-row">
+            <label class="field flex-2">
+              <span>任务标题 *</span>
+              <input id="cardTitle" type="text" required maxlength="200" placeholder="例如：梳理本周线上报错日志并给出修复方案" />
+            </label>
+            <label class="field">
+              <span>所在列</span>
+              <select id="cardColumn">
+                <option value="triage">待梳理 (Triage)</option>
+                <option value="todo">待办 (Todo)</option>
+                <option value="ready">就绪 (Ready)</option>
+                <option value="in_progress">执行中 (In Progress)</option>
+                <option value="review">待验收 (Review)</option>
+                <option value="blocked">已阻塞 (Blocked)</option>
+                <option value="done">已完成 (Done)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>优先级</span>
+              <select id="cardPriority">
+                <option value="urgent">紧急</option>
+                <option value="high">高</option>
+                <option value="medium" selected>中</option>
+                <option value="low">低</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="field">
+            <span>任务说明 / 验收标准</span>
+            <textarea id="cardDescription" rows="4" placeholder="写明上下文、目标与验收标准，派发给专家时将作为完整任务说明发送…"></textarea>
+          </label>
+
+          <div class="form-row">
+            <label class="field">
+              <span>指派类型</span>
+              <select id="cardAssigneeType">
+                <option value="agent">指派专家</option>
+                <option value="human">人工处理</option>
+                <option value="unassigned">暂未指派</option>
+              </select>
+            </label>
+            <label class="field flex-2" id="cardAgentPickerWrap">
+              <span>目标专家</span>
+              <select id="cardAssigneeId"></select>
+            </label>
+            <label class="field">
+              <span>覆盖模型（可选）</span>
+              <input id="cardModelRef" type="text" placeholder="如 provider/model" />
+            </label>
+          </div>
+
+          <div class="form-row">
+            <label class="field flex-2">
+              <span>标签（逗号分隔）</span>
+              <input id="cardTags" type="text" placeholder="backend, review, research" />
+            </label>
+            <label class="field">
+              <span>前置依赖任务 ID（逗号分隔）</span>
+              <input id="cardDependsOn" type="text" placeholder="crd_xxx, crd_yyy" />
+            </label>
+          </div>
+
+          <div class="checkbox-row">
+            <label class="checkbox-label">
+              <input id="cardAutoDispatch" type="checkbox" checked />
+              <span>进入「就绪」列后自动派发给专家执行</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="cardAllowAllTools" type="checkbox" />
+              <span>自动放行工具调用（跳过 HITL 人工审批）</span>
+            </label>
+          </div>
+
+          <!-- Runtime Status & Result Section -->
+          <div id="cardRuntimeSection" class="runtime-section hidden">
+            <div class="runtime-meta" id="cardRuntimeMeta"></div>
+            <div id="cardSummaryBox" class="summary-box hidden"></div>
+            <div id="cardErrorBox" class="error-box hidden"></div>
+            <div class="runtime-actions">
+              <button type="button" id="btnCardDispatch" class="btn btn-primary btn-sm">立即派发执行</button>
+              <button type="button" id="btnCardCancel" class="btn btn-warn btn-sm hidden">停止执行</button>
+              <a id="btnCardOpenChat" class="btn btn-outline btn-sm hidden" target="_blank" rel="noopener">打开专家会话 ↗</a>
+              <button type="button" id="btnCardSpeak" class="btn btn-ghost btn-sm">🔊 朗读摘要</button>
+            </div>
+
+            <div class="comments-block">
+              <h4>协作评论与专家回报</h4>
+              <div id="cardCommentsList" class="comments-list"></div>
+              <div class="comment-compose">
+                <input id="newCommentInput" type="text" placeholder="添加人工批注或补充指示…" />
+                <button type="button" id="btnAddComment" class="btn btn-outline btn-sm">发送评论</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" id="btnDeleteCard" class="btn btn-danger btn-sm hidden">删除任务</button>
+            <div class="spacer"></div>
+            <button type="button" class="btn btn-ghost btn-sm" data-close="cardModal">取消</button>
+            <button type="submit" class="btn btn-primary btn-sm">保存任务</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Board Create / Settings Modal -->
+    <div id="boardModal" class="modal-backdrop hidden">
+      <div class="modal modal-sm">
+        <div class="modal-header">
+          <h3 id="boardModalTitle">新建看板</h3>
+          <button class="icon-btn" data-close="boardModal" aria-label="关闭">✕</button>
+        </div>
+        <form id="boardForm" class="modal-body">
+          <input type="hidden" id="boardEditId" />
+          <label class="field">
+            <span>看板名称 *</span>
+            <input id="boardName" type="text" required maxlength="120" placeholder="例如：核心研发冲刺" />
+          </label>
+          <label class="field">
+            <span>描述</span>
+            <textarea id="boardDesc" rows="2" placeholder="可选说明"></textarea>
+          </label>
+          <div class="form-row">
+            <label class="field">
+              <span>单专家并行上限 (WIP)</span>
+              <input id="boardWip" type="number" min="1" max="10" value="1" />
+            </label>
+            <label class="checkbox-label align-end">
+              <input id="boardAutoDispatch" type="checkbox" checked />
+              <span>启用自动派发</span>
+            </label>
+          </div>
+          <div class="modal-footer">
+            <button type="button" id="btnDeleteBoard" class="btn btn-danger btn-sm hidden">删除看板</button>
+            <div class="spacer"></div>
+            <button type="button" class="btn btn-ghost btn-sm" data-close="boardModal">取消</button>
+            <button type="submit" class="btn btn-primary btn-sm">保存</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Voice Settings Modal -->
+    <div id="voiceModal" class="modal-backdrop hidden">
+      <div class="modal modal-md">
+        <div class="modal-header">
+          <h3>语音播报配置</h3>
+          <button class="icon-btn" data-close="voiceModal" aria-label="关闭">✕</button>
+        </div>
+        <form id="voiceForm" class="modal-body">
+          <div class="voice-provider-note" id="voiceProviderNote"></div>
+          <div class="form-row">
+            <label class="field">
+              <span>语音引擎</span>
+              <select id="voiceEngine">
+                <option value="auto">自动（优先 Octop TTS，失败降级浏览器）</option>
+                <option value="octop_tts">仅 Octop 服务端 TTS</option>
+                <option value="browser">仅浏览器本地语音（零成本）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>语速 (<span id="voiceSpeedVal">1.0</span>x)</span>
+              <input id="voiceSpeed" type="range" min="0.5" max="2.0" step="0.1" value="1.0" />
+            </label>
+          </div>
+          <div class="form-row">
+            <label class="field">
+              <span>默认声线 ID（可选）</span>
+              <input id="voiceDefaultId" type="text" placeholder="留空使用 Octop 默认音色" />
+            </label>
+            <label class="field">
+              <span>防风暴合并窗口（毫秒）</span>
+              <input id="voiceCoalesceMs" type="number" min="0" max="30000" step="500" value="4000" />
+            </label>
+          </div>
+
+          <div class="fieldset">
+            <div class="fieldset-title">播报事件分级</div>
+            <label class="checkbox-label">
+              <input id="voiceP0" type="checkbox" checked />
+              <span><strong>P0 紧急告警</strong>（任务失败、阻塞、触发 HITL 人工审批 — 自动插队）</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="voiceP1" type="checkbox" checked />
+              <span><strong>P1 重要流转</strong>（任务完成、待验收、专家已派发）</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="voiceP2" type="checkbox" />
+              <span><strong>P2 常规动态</strong>（新建任务、手工拖拽列移动）</span>
+            </label>
+          </div>
+
+          <div class="fieldset">
+            <label class="checkbox-label">
+              <input id="voiceQuietEnabled" type="checkbox" />
+              <span>启用勿扰静音时段</span>
+            </label>
+            <div class="form-row">
+              <label class="field">
+                <span>开始时间</span>
+                <input id="voiceQuietStart" type="time" value="23:00" />
+              </label>
+              <label class="field">
+                <span>结束时间</span>
+                <input id="voiceQuietEnd" type="time" value="08:00" />
+              </label>
+            </div>
+          </div>
+
+          <div class="fieldset">
+            <div class="fieldset-title">分专家声线映射（可选，每行填写 <code>agent_id=voice_id</code>）</div>
+            <textarea id="voiceAgentMap" rows="3" placeholder="expert-arch=alloy&#10;expert-qa=nova"></textarea>
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" id="btnTestVoice" class="btn btn-outline btn-sm">🔊 立即试听</button>
+            <div class="spacer"></div>
+            <button type="button" class="btn btn-ghost btn-sm" data-close="voiceModal">取消</button>
+            <button type="submit" class="btn btn-primary btn-sm">保存配置</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/board/static/app.js"></script>
+</body>
+</html>

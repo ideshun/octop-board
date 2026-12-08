@@ -6,7 +6,7 @@ import datetime as _dt
 import re
 from typing import Any
 
-from octop_kanban.models import COLUMN_LABELS_ZH, VoiceSettings
+from octop_board.models import COLUMN_LABELS_ZH, VoiceSettings
 
 _MARKDOWN_STRIP_RE = re.compile(r"[`*_#>~\[\]\(\)]+")
 _WHITESPACE_RE = re.compile(r"\s+")

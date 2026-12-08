@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from octop_kanban.models import (
+from octop_board.models import (
     PRIORITY_ORDER,
     VoiceSettings,
     normalize_assignee_type,
@@ -23,12 +23,23 @@ from octop_kanban.models import (
 
 
 def default_db_path() -> Path:
-    env_path = os.environ.get("OCTOP_KANBAN_DB", "").strip()
+    env_path = os.environ.get("OCTOP_BOARD_DB", "").strip() or os.environ.get("OCTOP_KANBAN_DB", "").strip()
     if env_path:
         return Path(env_path).expanduser()
     octop_home = os.environ.get("OCTOP_HOME", "").strip()
     base = Path(octop_home).expanduser() if octop_home else (Path.home() / ".octop")
-    return base / "kanban.db"
+    board_db = base / "board.db"
+    legacy_db = base / "kanban.db"
+    if not board_db.exists() and legacy_db.exists():
+        try:
+            legacy_db.rename(board_db)
+            for suffix in ("-wal", "-shm"):
+                old_sidecar = Path(f"{legacy_db}{suffix}")
+                if old_sidecar.exists():
+                    old_sidecar.rename(Path(f"{board_db}{suffix}"))
+        except OSError:
+            return legacy_db
+    return board_db
 
 
 def _now() -> float:

@@ -1,7 +1,8 @@
-"""Harness tool plugin entry for Octop Kanban.
+"""Harness tool plugin entry for Octop Board.
 
-Install via ``octop plugin install ./plugins/octop-kanban`` so agents can read,
-create, comment on, block, and complete cards on the shared SQLite board.
+Install via ``octop plugin install ./plugins/octop-board`` so agents can read,
+create, comment on, block, and complete cards on the shared SQLite board from
+any chat, IM group, or scheduled run.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ import json
 import time
 from typing import Any
 
-from octop_kanban.store import KanbanStore
+from octop_board.store import KanbanStore
 
 
 def _store() -> KanbanStore:
@@ -21,13 +22,13 @@ def _json(data: Any) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2)
 
 
-async def kanban_list(
+async def board_list(
     column: str = "",
     assignee_id: str = "",
     board_id: str = "",
     limit: int = 30,
 ) -> str:
-    """List cards from the Octop Kanban board, optionally filtered by column or assignee."""
+    """List cards from Octop Board, optionally filtered by column or assignee."""
     store = _store()
     cards = store.list_cards(
         board_id=board_id.strip() or None,
@@ -53,8 +54,8 @@ async def kanban_list(
     )
 
 
-async def kanban_show(card_id: str) -> str:
-    """Show full details and comments for a Kanban card."""
+async def board_show(card_id: str) -> str:
+    """Show full details and comments for a Board card."""
     store = _store()
     card = store.get_card(card_id.strip())
     if card is None:
@@ -63,7 +64,7 @@ async def kanban_show(card_id: str) -> str:
     return _json(card)
 
 
-async def kanban_create(
+async def board_create(
     title: str,
     description: str = "",
     column: str = "todo",
@@ -72,7 +73,7 @@ async def kanban_create(
     tags: str = "",
     board_id: str = "",
 ) -> str:
-    """Create a new Kanban card (useful for task decomposition or follow-ups)."""
+    """Create a new task card on Octop Board (from chat, IM, or task decomposition)."""
     store = _store()
     target_board = board_id.strip()
     user_id = 1
@@ -108,13 +109,13 @@ async def kanban_create(
         user_id=user_id,
         event_type="card.created",
         actor="agent",
-        message=f"专家创建子任务「{card['title']}」",
+        message=f"专家创建任务「{card['title']}」",
     )
     return _json(card)
 
 
-async def kanban_comment(card_id: str, body: str, author_name: str = "agent") -> str:
-    """Append a progress note or artifact comment onto a Kanban card."""
+async def board_comment(card_id: str, body: str, author_name: str = "agent") -> str:
+    """Append a progress note or artifact comment onto a Board card."""
     store = _store()
     card = store.get_card(card_id.strip())
     if card is None:
@@ -130,8 +131,8 @@ async def kanban_comment(card_id: str, body: str, author_name: str = "agent") ->
     return _json(comment)
 
 
-async def kanban_block(card_id: str, reason: str) -> str:
-    """Mark a Kanban card as blocked with a clear reason."""
+async def board_block(card_id: str, reason: str) -> str:
+    """Mark a Board card as blocked with a clear reason."""
     store = _store()
     card = store.get_card(card_id.strip())
     if card is None:
@@ -165,7 +166,7 @@ async def kanban_block(card_id: str, reason: str) -> str:
     return _json(updated)
 
 
-async def kanban_complete(card_id: str, summary: str, move_to: str = "review") -> str:
+async def board_complete(card_id: str, summary: str, move_to: str = "review") -> str:
     """Record completion summary on a card and move it to 'review' (default) or 'done'."""
     store = _store()
     card = store.get_card(card_id.strip())
@@ -196,9 +197,9 @@ async def kanban_complete(card_id: str, summary: str, move_to: str = "review") -
 
 
 def setup(ctx: Any) -> None:
-    ctx.tool("kanban_list", kanban_list, description="列出 Octop 看板任务卡，可按列或专家筛选")
-    ctx.tool("kanban_show", kanban_show, description="查看某张看板任务卡的完整详情与评论")
-    ctx.tool("kanban_create", kanban_create, description="在 Octop 看板中创建新任务卡或子任务")
-    ctx.tool("kanban_comment", kanban_comment, description="向看板任务卡追加进度汇报或产物说明")
-    ctx.tool("kanban_block", kanban_block, description="将看板任务卡标记为已阻塞并记录原因")
-    ctx.tool("kanban_complete", kanban_complete, description="提交任务卡成果摘要并移入待验收或已完成")
+    ctx.tool("board_list", board_list, description="列出 Octop Board 任务卡，可按列或专家筛选")
+    ctx.tool("board_show", board_show, description="查看某张任务卡的完整详情与评论")
+    ctx.tool("board_create", board_create, description="在 Octop Board 中创建新任务卡或子任务")
+    ctx.tool("board_comment", board_comment, description="向任务卡追加进度汇报或产物说明")
+    ctx.tool("board_block", board_block, description="将任务卡标记为已阻塞并记录原因")
+    ctx.tool("board_complete", board_complete, description="提交任务卡成果摘要并移入待验收或已完成")

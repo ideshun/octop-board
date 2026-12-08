@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 class KanbanEventHub:
-    """Manages active /ws/kanban sockets grouped by authenticated ``user_id``."""
+    """Manages active /ws/board sockets grouped by authenticated ``user_id``."""
 
     def __init__(self) -> None:
         self._sockets: dict[int, set[WebSocket]] = {}

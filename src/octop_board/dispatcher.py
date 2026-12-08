@@ -8,9 +8,9 @@ import logging
 import time
 from typing import Any
 
-from octop_kanban.events import KanbanEventHub
-from octop_kanban.store import KanbanStore
-from octop_kanban.voice import build_announcement, clean_speech_excerpt
+from octop_board.events import KanbanEventHub
+from octop_board.store import KanbanStore
+from octop_board.voice import build_announcement, clean_speech_excerpt
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ def _build_task_prompt(card: dict[str, Any], comments: list[dict[str, Any]]) -> 
             "## 交付要求",
             "1. 如已完成，请在结尾提供不超过 3 句的简明成果摘要（便于看板验收与语音播报）。",
             "2. 如遇到缺少权限/信息无法继续，请明确说明阻塞原因与所需输入。",
-            "3. 若当前环境已启用 `kanban_*` 工具，也可调用工具记录评论或更新进度。",
+            "3. 若当前环境已启用 `board_*` 工具，也可调用工具记录评论或更新进度。",
         ]
     )
     return "\n".join(lines)
@@ -300,28 +300,29 @@ class KanbanDispatcher:
         from octop.infra.gateway.process import build_harness_request
         from octop.infra.gateway.process.usage_record import UsageTracker, record_turn_usage
         from octop.infra.gateway.threads import ThreadRegistry
-        from octop.infra.history.projection import TurnHistoryTracker
+        from octop.infra.history.projection import TurnHistoryTracker, message_inputs
         from octop.infra.utils.llm_text import strip_thinking
 
-        session_key = card.get("session_key") or ThreadRegistry.make_key(
-            agent_id=agent_id,
-            channel_type=ThreadRegistry.CHANNEL_DASHBOARD,
-            channel_subject_id=str(user_id),
-            channel_chat_type=f"kanban-{card_id}",
-        )
+        # Use the user's standard dashboard session key with create_thread (rebind=False)
+        # so the thread appears in Octop Chat and opens cleanly at /chat/{agentId}/{threadId}
+        # without displacing the user's currently active 1:1 DM thread.
+        session_key = ThreadRegistry.dashboard_key(agent_id=agent_id, user_id=user_id)
 
         thread_id = ""
         ws_hub = getattr(gateway, "ws_hub", None)
         try:
-            thread_id = await gateway.thread_registry.get_or_create_by_key(
-                session_key=session_key,
-                agent_id=agent_id,
-                user_id=user_id,
-                channel_type=ThreadRegistry.CHANNEL_DASHBOARD,
-                channel_chat_type=f"kanban-{card_id}",
-            )
-            with contextlib.suppress(Exception):
-                repos.thread_repo.set_title(thread_id, f"[看板] {card['title'][:60]}")
+            existing_tid = str(card.get("thread_id") or "").strip()
+            existing_row = gateway.thread_registry.get_thread(existing_tid) if existing_tid else None
+            if existing_row is not None and getattr(existing_row, "agent_id", "") == agent_id:
+                thread_id = existing_tid
+            else:
+                thread_id = gateway.thread_registry.create_thread(
+                    agent_id=agent_id,
+                    user_id=user_id,
+                    channel_type=ThreadRegistry.CHANNEL_DASHBOARD,
+                    session_key=session_key,
+                    title=f"[看板] {card['title'][:60]}",
+                )
 
             card = (
                 self._store.update_card(
@@ -413,10 +414,37 @@ class KanbanDispatcher:
             finally:
                 if ws_hub is not None:
                     ws_hub.mark_turn_idle(thread_id)
-                with contextlib.suppress(Exception):
-                    if tracker.inputs:
-                        repos.thread_message_repo.upsert_many(thread_id, tracker.inputs)
-                        repos.thread_repo.touch(thread_id)
+                try:
+                    projected = list(tracker.inputs)
+                    if not projected:
+                        from langchain_core.messages import AIMessage, HumanMessage
+
+                        fallback_msgs: list[Any] = [
+                            HumanMessage(
+                                content=prompt,
+                                id=f"kanban:{card_id}:{int(started)}:human",
+                            )
+                        ]
+                        raw_out = "".join(parts).strip()
+                        if raw_out:
+                            fallback_msgs.append(
+                                AIMessage(
+                                    content=raw_out,
+                                    id=f"kanban:{card_id}:{int(started)}:ai",
+                                )
+                            )
+                        projected = message_inputs(fallback_msgs, dedupe_missing_ids=True)
+                    if projected:
+                        repos.thread_message_repo.append_if_ready(thread_id, projected)
+                    gateway.thread_registry.set_title_if_null(thread_id, f"[看板] {card['title'][:60]}")
+                    repos.thread_repo.touch_last_active(thread_id)
+                except Exception:
+                    logger.warning(
+                        "octop-kanban: failed to project history for thread=%s card=%s",
+                        thread_id,
+                        card_id,
+                        exc_info=True,
+                    )
 
             if usage.usage is not None:
                 with contextlib.suppress(Exception):

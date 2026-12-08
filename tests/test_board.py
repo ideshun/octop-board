@@ -1,0 +1,291 @@
+"""Unit tests for Octop Board store, voice policy, API/sessions, dispatcher projection, and tools."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from octop_board.dispatcher import KanbanDispatcher
+from octop_board.events import KanbanEventHub
+from octop_board.models import VoiceSettings
+from octop_board.router import build_board_router
+from octop_board.store import KanbanStore
+from octop_board.voice import build_announcement, classify_event_priority, is_in_quiet_hours
+
+
+def test_store_board_card_lifecycle(tmp_path: Path) -> None:
+    store = KanbanStore(tmp_path / "board.db")
+    board = store.ensure_default_board(user_id=1)
+    assert board["name"] == "Mission Control"
+    assert store.ensure_default_board(user_id=1)["id"] == board["id"]
+
+    dep = store.create_card(
+        board_id=board["id"],
+        user_id=1,
+        title="前置调研",
+        column="todo",
+        priority="high",
+    )
+    card = store.create_card(
+        board_id=board["id"],
+        user_id=1,
+        title="实现总控台扩展",
+        column="ready",
+        priority="urgent",
+        assignee_type="agent",
+        assignee_id="expert-dev",
+        assignee_name="开发专家",
+        tags=["board", "voice"],
+        depends_on=[dep["id"]],
+    )
+
+    assert not store.are_dependencies_done(card)
+    store.update_card(dep["id"], user_id=1, fields={"column": "done"})
+    assert store.are_dependencies_done(card)
+
+    candidates = store.list_ready_dispatch_candidates()
+    assert [c["id"] for c in candidates] == [card["id"]]
+
+    store.update_card(card["id"], user_id=1, fields={"column": "in_progress", "run_status": "running"})
+    assert store.count_running_cards_for_agent("expert-dev") == 1
+    assert store.reset_orphaned_running_cards() == 1
+    reloaded = store.get_card(card["id"], user_id=1)
+    assert reloaded is not None
+    assert reloaded["column"] == "blocked"
+    assert reloaded["run_status"] == "interrupted"
+
+    cmt = store.add_comment(card_id=card["id"], user_id=1, body="请重新派发")
+    assert cmt["body"] == "请重新派发"
+    assert len(store.list_comments(card["id"])) == 1
+
+
+def test_voice_policy_and_quiet_hours() -> None:
+    assert classify_event_priority("card.failed") == "P0"
+    assert classify_event_priority("card.hitl_required") == "P0"
+    assert classify_event_priority("card.review_ready") == "P1"
+    assert classify_event_priority("card.created") == "P2"
+
+    settings = VoiceSettings(
+        enabled=True,
+        engine="auto",
+        speed=1.1,
+        announce_p0=True,
+        announce_p1=True,
+        announce_p2=False,
+        quiet_hours_enabled=True,
+        quiet_start="23:00",
+        quiet_end="08:00",
+        agent_voices={"expert-qa": "nova"},
+    )
+    assert is_in_quiet_hours(settings, now=dt.datetime(2026, 12, 7, 23, 30))
+    assert not is_in_quiet_hours(settings, now=dt.datetime(2026, 12, 7, 14, 0))
+
+    ann = build_announcement(
+        event_type="card.hitl_required",
+        settings=settings,
+        card={"id": "crd_1", "title": "发布生产", "assignee_id": "expert-qa", "assignee_name": "测试专家"},
+        now=dt.datetime(2026, 12, 7, 15, 0),
+    )
+    assert ann is not None
+    assert ann["priority"] == "P0"
+    assert ann["voice_id"] == "nova"
+
+
+def test_router_api_sessions_and_static_spa(tmp_path: Path) -> None:
+    from octop.api.deps import current_user, get_server
+
+    store = KanbanStore(tmp_path / "api.db")
+    hub = KanbanEventHub()
+
+    fake_user = SimpleNamespace(id=1, username="tester", is_admin=True)
+    fake_agent = SimpleNamespace(
+        agent_id="expert-1",
+        name="架构专家",
+        description="desc",
+        kind="expert",
+        last_state="running",
+        last_error="",
+        default_model="openai/gpt-5",
+        icon="",
+        icon_name="",
+        icon_url="",
+        color="",
+        config_json="{}",
+        updated_at=0,
+        user_id=1,
+    )
+    fake_thread = SimpleNamespace(
+        thread_id="thr_live_001",
+        agent_id="expert-1",
+        user_id=1,
+        title="架构设计讨论",
+        channel_type="dashboard",
+        session_key="expert-1:dashboard:1:dm",
+        last_active=1796654700,
+        created_at=1796654000,
+    )
+    fake_server = SimpleNamespace(
+        app_runtime=SimpleNamespace(
+            agent_registry=SimpleNamespace(
+                list_agents=lambda uid: [fake_agent],
+                get_row=lambda aid: fake_agent if aid == "expert-1" else None,
+            ),
+            gateway=SimpleNamespace(ws_hub=SimpleNamespace(_active_turns={"thr_live_001"})),
+            cron_manager=SimpleNamespace(list_all=lambda include_disabled=True: []),
+        ),
+        services=SimpleNamespace(
+            agent_repo=SimpleNamespace(list_shared=lambda **kw: []),
+            thread_repo=SimpleNamespace(
+                list_visible=lambda **kw: [fake_thread],
+                get=lambda tid: fake_thread if tid == "thr_live_001" else None,
+            ),
+            usage_repo=SimpleNamespace(
+                summary=lambda **kw: {"totals": {"total_tokens": 1234, "turns": 5}},
+                thread_totals=lambda **kw: {"total_tokens": 420, "input_tokens": 300, "output_tokens": 120},
+            ),
+            settings_repo=None,
+            voice_provider_repo=None,
+        ),
+    )
+
+    app = FastAPI()
+    app.dependency_overrides[current_user] = lambda: fake_user
+    app.dependency_overrides[get_server] = lambda: fake_server
+    app.include_router(build_board_router(store=store, hub=hub, get_dispatcher=lambda: None))
+
+    client = TestClient(app)
+
+    # SPA, static files & legacy /kanban redirect
+    assert client.get("/board").status_code == 200
+    assert "Octop Board" in client.get("/board").text
+    assert client.get("/board/static/app.js").status_code == 200
+    assert client.get("/board/static/voice.js").status_code == 200
+    assert client.get("/board/static/../extension.py").status_code == 404
+    redir = client.get("/kanban", follow_redirects=False)
+    assert redir.status_code == 302 and redir.headers["location"] == "/board"
+
+    # Bootstrap includes sessions & active status
+    boot = client.get("/api/board/bootstrap").json()
+    assert boot["user"]["id"] == 1
+    assert boot["telemetry"]["summary"]["sessions_active"] == 1
+    assert boot["telemetry"]["sessions"][0]["thread_id"] == "thr_live_001"
+    assert boot["telemetry"]["sessions"][0]["active"] is True
+
+    # Promote existing session to card
+    promoted = client.post(
+        "/api/board/sessions/promote",
+        json={"agent_id": "expert-1", "thread_id": "thr_live_001"},
+    )
+    assert promoted.status_code == 201
+    assert promoted.json()["thread_id"] == "thr_live_001"
+    assert promoted.json()["title"] == "架构设计讨论"
+
+
+@pytest.mark.asyncio
+async def test_dispatcher_projects_history_to_thread_messages(tmp_path: Path) -> None:
+    """Verify completed board run writes visible history via append_if_ready + touch_last_active."""
+    store = KanbanStore(tmp_path / "disp.db")
+    hub = KanbanEventHub()
+    board = store.ensure_default_board(user_id=1)
+    card = store.create_card(
+        board_id=board["id"],
+        user_id=1,
+        title="验证聊天记录落库",
+        description="返回一句测试结论",
+        column="ready",
+        assignee_type="agent",
+        assignee_id="expert-1",
+        assignee_name="测试专家",
+    )
+
+    appended: list[tuple[str, list[Any]]] = []
+    touched: list[str] = []
+    titled: list[tuple[str, str]] = []
+
+    async def fake_stream(agent_id: str, request: dict[str, Any]):
+        yield {"type": "token", "content": "任务已完成，结论正常。"}
+
+    fake_agent_row = SimpleNamespace(agent_id="expert-1", name="测试专家", last_state="running", user_id=1)
+    fake_thread_registry = SimpleNamespace(
+        get_thread=lambda tid: None,
+        create_thread=lambda **kw: "thr_board_999",
+        set_title_if_null=lambda tid, title: titled.append((tid, title)),
+    )
+    fake_repos = SimpleNamespace(
+        thread_message_repo=SimpleNamespace(
+            append_if_ready=lambda tid, msgs: appended.append((tid, list(msgs)))
+        ),
+        thread_repo=SimpleNamespace(touch_last_active=lambda tid: touched.append(tid)),
+        agent_repo=SimpleNamespace(get=lambda aid: fake_agent_row),
+        user_repo=SimpleNamespace(get=lambda uid: SimpleNamespace(id=uid, username="tester", is_admin=True)),
+        usage_repo=None,
+    )
+    fake_server = SimpleNamespace(
+        app_runtime=SimpleNamespace(
+            agent_registry=SimpleNamespace(
+                get_row=lambda aid: fake_agent_row,
+                get_agent=lambda aid: SimpleNamespace(config=None),
+                stream=fake_stream,
+                default_mcp_servers=lambda aid: [],
+                merge_turn_mcp_servers=lambda *a, **kw: [],
+                connectors=None,
+            ),
+            gateway=SimpleNamespace(
+                thread_registry=fake_thread_registry,
+                ws_hub=SimpleNamespace(
+                    mark_turn_active=lambda tid: None,
+                    mark_turn_idle=lambda tid: None,
+                ),
+            ),
+        ),
+        services=SimpleNamespace(
+            repos=fake_repos,
+            user_repo=fake_repos.user_repo,
+            agent_repo=SimpleNamespace(list_shared=lambda **kw: []),
+        ),
+    )
+
+    disp = KanbanDispatcher(server=fake_server, store=store, hub=hub)
+    await disp._run_card(card)
+
+    assert appended and appended[0][0] == "thr_board_999"
+    assert len(appended[0][1]) >= 2  # Human prompt + AI reply projected
+    assert touched == ["thr_board_999"]
+    assert titled and titled[0][0] == "thr_board_999"
+
+    done_card = store.get_card(card["id"], user_id=1)
+    assert done_card is not None
+    assert done_card["thread_id"] == "thr_board_999"
+    assert done_card["column"] == "review"
+
+
+@pytest.mark.asyncio
+async def test_harness_tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OCTOP_BOARD_DB", str(tmp_path / "tools.db"))
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "octop_board_plugin_main",
+        Path(__file__).resolve().parents[1] / "main.py",
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    created = json.loads(await mod.board_create(title="工具测试任务", priority="high", tags="qa"))
+    cid = created["id"]
+    listed = json.loads(await mod.board_list())
+    assert len(listed) == 1 and listed[0]["id"] == cid
+
+    await mod.board_comment(cid, "已完成初步分析")
+    completed = json.loads(await mod.board_complete(cid, "全部测试通过", move_to="review"))
+    assert completed["column"] == "review"
+    detail = json.loads(await mod.board_show(cid))
+    assert len(detail["comments"]) == 1

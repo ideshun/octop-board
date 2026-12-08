@@ -1,7 +1,7 @@
-id: octop-kanban
-version: 0.1.0
-name: Octop Kanban
-description: 让专家读写 Octop Mission Control 看板任务卡（列出、查看、创建、评论、阻塞、完成）
+id: octop-board
+version: 0.2.0
+name: Octop Board
+description: 让专家读写 Octop Board 控制总台任务卡（列出、查看、创建、评论、阻塞、完成）
 kind: tool
 entry: main.py
 icon: "📋"

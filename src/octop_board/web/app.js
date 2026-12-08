@@ -1,14 +1,19 @@
-import { VoiceAnnouncer } from "/kanban/static/voice.js";
+import { VoiceAnnouncer } from "/board/static/voice.js";
 
-const COLUMN_META = [
+const ROW_TOP_COLUMNS = [
   { key: "triage", label: "待梳理" },
   { key: "todo", label: "待办" },
   { key: "ready", label: "就绪" },
   { key: "in_progress", label: "执行中" },
+];
+
+const ROW_BOTTOM_COLUMNS = [
   { key: "review", label: "待验收" },
   { key: "blocked", label: "已阻塞" },
   { key: "done", label: "已完成" },
 ];
+
+const ALL_COLUMNS = [...ROW_TOP_COLUMNS, ...ROW_BOTTOM_COLUMNS];
 
 const PRIO_LABELS = {
   urgent: "紧急",
@@ -17,13 +22,31 @@ const PRIO_LABELS = {
   low: "低",
 };
 
+const PALETTE_BRAND = {
+  rose: { light: "#000000", dark: "#ffffff", onLight: "#ffffff", onDark: "#0a0a0a" },
+  crimson: { light: "#E85D75", dark: "#F08B9A", onLight: "#ffffff", onDark: "#0a0a0a" },
+  tech: { light: "#4B74FA", dark: "#7294FF", onLight: "#ffffff", onDark: "#0a0a0a" },
+  indigo: { light: "#6366F1", dark: "#818CF8", onLight: "#ffffff", onDark: "#0a0a0a" },
+  teal: { light: "#0D9488", dark: "#2DD4BF", onLight: "#ffffff", onDark: "#0a0a0a" },
+  violet: { light: "#7C3AED", dark: "#A78BFA", onLight: "#ffffff", onDark: "#0a0a0a" },
+  emerald: { light: "#10B981", dark: "#34D399", onLight: "#ffffff", onDark: "#0a0a0a" },
+  slate: { light: "#64748B", dark: "#94A3B8", onLight: "#ffffff", onDark: "#0a0a0a" },
+};
+
 const state = {
+  user: null,
   boards: [],
   activeBoardId: null,
   cards: [],
   telemetry: null,
   voiceSettings: null,
-  livePreviews: {}, // card_id -> { text, tool }
+  livePreviews: {},
+  view: "kanban", // "kanban" | "sessions"
+  layoutMode: localStorage.getItem("octop_board_layout") || "two-row", // "two-row" | "single-row"
+  feedOpen: localStorage.getItem("octop_board_feed_open") === "1",
+  feedUnread: 0,
+  agentsStripCollapsed: localStorage.getItem("octop_board_strip_collapsed") === "1",
+  onlyActiveSessions: false,
   filterQuery: "",
   filterAgent: "",
   filterPriority: "",
@@ -38,11 +61,7 @@ const state = {
 // ---------------------------------------------------------------------------
 
 function getAuthToken() {
-  return (
-    localStorage.getItem("auth_token") ||
-    sessionStorage.getItem("auth_token") ||
-    ""
-  );
+  return localStorage.getItem("auth_token") || sessionStorage.getItem("auth_token") || "";
 }
 
 function saveRenewedToken(token) {
@@ -81,31 +100,64 @@ async function apiFetch(path, options = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Theme sync
+// Theme & Brand Palette sync with Octop Dashboard (appearanceStorage.ts)
 // ---------------------------------------------------------------------------
 
-function initTheme() {
-  let saved = localStorage.getItem("octop_kanban_theme");
-  if (!saved) {
-    // Inherit Octop appearance if available
+function readOctopAppearance(userId) {
+  const keys = typeof userId === "number" ? [`theme:user:${userId}`, "theme"] : ["theme"];
+  for (const key of keys) {
+    const raw = localStorage.getItem(key);
+    if (!raw) continue;
+    if (raw === "light" || raw === "dark" || raw === "system") {
+      return { preference: raw, palette: "rose", customColor: "" };
+    }
     try {
-      const appearance = JSON.parse(localStorage.getItem("octop_appearance") || "{}");
-      if (appearance.theme === "dark" || appearance.theme === "light") {
-        saved = appearance.theme;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        return {
+          preference: parsed.preference || "system",
+          palette: parsed.palette || "rose",
+          customColor: parsed.customColor || "",
+        };
       }
     } catch { /* ignore */ }
   }
-  if (!saved) {
-    saved = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return { preference: "system", palette: "rose", customColor: "" };
+}
+
+function applyOctopAppearance(userId = null) {
+  const override = localStorage.getItem("octop_board_theme_override");
+  const appearance = readOctopAppearance(userId);
+  const pref = override || appearance.preference;
+  const mode =
+    pref === "dark" || pref === "light"
+      ? pref
+      : window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  document.documentElement.setAttribute("data-theme", mode);
+
+  const root = document.documentElement.style;
+  if (appearance.palette === "custom" && /^#[0-9a-fA-F]{6}$/.test(appearance.customColor || "")) {
+    root.setProperty("--fn-color-brand", appearance.customColor);
+    root.setProperty("--fn-color-brand-hover", appearance.customColor);
+    root.setProperty("--fn-on-brand", "#ffffff");
+    root.setProperty("--fn-color-brand-bg", `${appearance.customColor}20`);
+  } else {
+    const p = PALETTE_BRAND[appearance.palette] || PALETTE_BRAND.rose;
+    const brand = mode === "dark" ? p.dark : p.light;
+    const onBrand = mode === "dark" ? p.onDark : p.onLight;
+    root.setProperty("--fn-color-brand", brand);
+    root.setProperty("--fn-color-brand-hover", brand);
+    root.setProperty("--fn-on-brand", onBrand);
   }
-  document.documentElement.setAttribute("data-theme", saved);
 }
 
 function toggleTheme() {
   const cur = document.documentElement.getAttribute("data-theme") || "light";
   const next = cur === "dark" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", next);
-  localStorage.setItem("octop_kanban_theme", next);
+  localStorage.setItem("octop_board_theme_override", next);
+  applyOctopAppearance(state.user?.id ?? null);
 }
 
 // ---------------------------------------------------------------------------
@@ -118,7 +170,7 @@ function showToast(msg, kind = "info") {
   el.className = `toast toast-${kind}`;
   el.textContent = msg;
   stack.appendChild(el);
-  window.setTimeout(() => el.remove(), 3800);
+  window.setTimeout(() => el.remove(), 3600);
 }
 
 function fmtTokens(n) {
@@ -129,9 +181,18 @@ function fmtTokens(n) {
 }
 
 function fmtTime(ts) {
-  if (!ts) return "";
+  if (!ts) return "-";
   const d = new Date(ts * 1000);
   return d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function fmtRelative(ts) {
+  if (!ts) return "从未";
+  const diff = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+  if (diff < 60) return `${diff}秒前`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}分钟前`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}小时前`;
+  return `${Math.floor(diff / 86400)}天前`;
 }
 
 function esc(str) {
@@ -140,6 +201,25 @@ function esc(str) {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+function agentMap() {
+  const map = new Map();
+  for (const a of state.telemetry?.agents || []) {
+    map.set(a.agent_id, a);
+  }
+  return map;
+}
+
+function renderAvatarHtml(agent, fallbackName = "A") {
+  if (agent?.icon_url) {
+    return `<span class="agent-avatar"><img src="${esc(agent.icon_url)}" alt="" /></span>`;
+  }
+  if (agent?.icon) {
+    return `<span class="agent-avatar">${esc(agent.icon)}</span>`;
+  }
+  const initial = (agent?.name || fallbackName || "A").slice(0, 1).toUpperCase();
+  return `<span class="agent-avatar">${esc(initial)}</span>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -170,12 +250,16 @@ const announcer = new VoiceAnnouncer({
 });
 
 // ---------------------------------------------------------------------------
-// Data loading & WebSocket live updates
+// Data Loading & WebSocket
 // ---------------------------------------------------------------------------
 
 async function loadBootstrap(boardId = state.activeBoardId) {
   const qs = boardId ? `?board_id=${encodeURIComponent(boardId)}` : "";
-  const data = await apiFetch(`/api/kanban/bootstrap${qs}`);
+  const data = await apiFetch(`/api/board/bootstrap${qs}`);
+  state.user = data.user || null;
+  if (state.user?.id != null) {
+    applyOctopAppearance(state.user.id);
+  }
   state.boards = data.boards || [];
   state.activeBoardId = data.active_board?.id || null;
   state.cards = data.cards || [];
@@ -188,47 +272,48 @@ async function refreshTelemetry() {
   if (!state.activeBoardId) return;
   try {
     state.telemetry = await apiFetch(
-      `/api/kanban/telemetry?board_id=${encodeURIComponent(state.activeBoardId)}`
+      `/api/board/telemetry?board_id=${encodeURIComponent(state.activeBoardId)}`
     );
     renderTelemetry();
     renderFeed();
+    if (state.view === "sessions") renderSessions();
   } catch { /* ignore background refresh errors */ }
 }
 
 function connectWs() {
   const token = getAuthToken();
   const badge = document.getElementById("wsBadge");
+  const text = document.getElementById("wsBadgeText");
   if (!token) {
-    badge.className = "ws-badge ws-offline";
-    badge.textContent = "未登录";
+    badge.className = "ws-pill ws-offline";
+    text.textContent = "未登录";
     return;
   }
   if (state.ws) {
     try { state.ws.close(); } catch { /* ignore */ }
   }
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  const url = `${proto}//${location.host}/ws/kanban?token=${encodeURIComponent(token)}`;
-  badge.className = "ws-badge ws-connecting";
-  badge.textContent = "连接中";
+  const url = `${proto}//${location.host}/ws/board?token=${encodeURIComponent(token)}`;
+  badge.className = "ws-pill ws-connecting";
+  text.textContent = "连接中";
 
   const ws = new WebSocket(url);
   state.ws = ws;
 
   ws.onopen = () => {
-    badge.className = "ws-badge ws-online";
-    badge.textContent = "实时在线";
+    badge.className = "ws-pill ws-online";
+    text.textContent = "在线";
   };
 
   ws.onmessage = (ev) => {
     try {
-      const msg = JSON.parse(ev.data);
-      handleWsMessage(msg);
+      handleWsMessage(JSON.parse(ev.data));
     } catch { /* ignore */ }
   };
 
   ws.onclose = () => {
-    badge.className = "ws-badge ws-offline";
-    badge.textContent = "已断开";
+    badge.className = "ws-pill ws-offline";
+    text.textContent = "已断开";
     clearTimeout(state.wsReconnectTimer);
     state.wsReconnectTimer = window.setTimeout(() => connectWs(), 3500);
   };
@@ -258,6 +343,10 @@ function handleWsMessage(msg) {
     }
     if (msg.event && state.telemetry) {
       state.telemetry.events = [msg.event, ...(state.telemetry.events || [])].slice(0, 60);
+      if (!state.feedOpen) {
+        state.feedUnread += 1;
+        syncFeedPanelUI();
+      }
       renderFeed();
     }
     if (msg.announcement) {
@@ -310,14 +399,70 @@ function handleWsMessage(msg) {
 }
 
 // ---------------------------------------------------------------------------
+// Layout & Panel UI Sync
+// ---------------------------------------------------------------------------
+
+function syncLayoutUI() {
+  const boardEl = document.getElementById("kanbanView");
+  const btn = document.getElementById("btnLayoutToggle");
+  const isTwoRow = state.layoutMode !== "single-row";
+  boardEl.classList.toggle("layout-two-row", isTwoRow);
+  boardEl.classList.toggle("layout-single-row", !isTwoRow);
+  btn.textContent = isTwoRow ? "两排视图" : "单排视图";
+}
+
+function syncFeedPanelUI() {
+  const panel = document.getElementById("feedPanel");
+  const edge = document.getElementById("btnFeedEdgeOpen");
+  const badge = document.getElementById("feedUnreadBadge");
+  panel.classList.toggle("collapsed", !state.feedOpen);
+  edge.classList.toggle("hidden", state.feedOpen);
+  if (state.feedOpen) {
+    state.feedUnread = 0;
+  }
+  badge.textContent = String(state.feedUnread);
+  badge.classList.toggle("hidden", state.feedUnread <= 0);
+}
+
+function setFeedOpen(open) {
+  state.feedOpen = Boolean(open);
+  localStorage.setItem("octop_board_feed_open", state.feedOpen ? "1" : "0");
+  syncFeedPanelUI();
+}
+
+function syncStripUI() {
+  const strip = document.getElementById("telemetryStrip");
+  const btn = document.getElementById("btnToggleStrip");
+  strip.classList.toggle("agents-collapsed", state.agentsStripCollapsed);
+  btn.textContent = state.agentsStripCollapsed ? "展开专家栏" : "收起专家栏";
+}
+
+function setView(viewName) {
+  state.view = viewName === "sessions" ? "sessions" : "kanban";
+  document.getElementById("tabKanban").classList.toggle("active", state.view === "kanban");
+  document.getElementById("tabSessions").classList.toggle("active", state.view === "sessions");
+  document.getElementById("kanbanView").classList.toggle("hidden", state.view !== "kanban");
+  document.getElementById("sessionsView").classList.toggle("hidden", state.view !== "sessions");
+  document.getElementById("btnLayoutToggle").classList.toggle("hidden", state.view !== "kanban");
+  document.getElementById("filterPriority").classList.toggle("hidden", state.view !== "kanban");
+  if (state.view === "sessions") {
+    renderSessions();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Renderers
 // ---------------------------------------------------------------------------
 
 function renderAll() {
+  syncLayoutUI();
+  syncFeedPanelUI();
+  syncStripUI();
   renderBoardSelector();
   renderAgentFilters();
   renderTelemetry();
   renderBoard();
+  renderSessions();
   renderFeed();
 }
 
@@ -344,7 +489,7 @@ function renderAgentFilters() {
         (a) =>
           `<option value="${esc(a.agent_id)}" ${cur === a.agent_id ? "selected" : ""}>${esc(
             a.name
-          )} (${a.state})</option>`
+          )} (${a.state === "running" ? "在线" : a.state})</option>`
       )
       .join("");
 }
@@ -353,15 +498,21 @@ function renderTelemetry() {
   const t = state.telemetry;
   if (!t) return;
   const s = t.summary || {};
+
   document.getElementById("kpiAgents").textContent = `${s.agents_online ?? 0} / ${s.agents_busy ?? 0}`;
   document.getElementById("kpiActive").textContent = `${s.cards_in_progress ?? 0} / ${s.cards_review ?? 0}`;
-  const blockedEl = document.getElementById("kpiBlocked");
-  blockedEl.textContent = String(s.cards_blocked ?? 0);
-  blockedEl.closest(".kpi-card").classList.toggle("has-alert", (s.cards_blocked ?? 0) > 0);
-
-  document.getElementById("kpiTokensToday").textContent = fmtTokens(t.usage?.today?.total_tokens);
-  document.getElementById("kpiTokens7d").textContent = fmtTokens(t.usage?.last_7d?.total_tokens);
+  document.getElementById("kpiBlocked").textContent = String(s.cards_blocked ?? 0);
+  document.getElementById("kpiBlockedWrap").classList.toggle("has-alert", (s.cards_blocked ?? 0) > 0);
+  document.getElementById("kpiSessions").textContent = `${s.sessions_active ?? 0} / ${s.sessions_total ?? 0}`;
+  document.getElementById("kpiTokens").textContent = `${fmtTokens(t.usage?.today?.total_tokens)} / ${fmtTokens(
+    t.usage?.last_7d?.total_tokens
+  )}`;
   document.getElementById("kpiCron").textContent = `${t.cron?.enabled ?? 0} / ${t.cron?.total ?? 0}`;
+
+  const sessBadge = document.getElementById("sessionsActiveBadge");
+  const activeCount = Number(s.sessions_active || 0);
+  sessBadge.textContent = String(activeCount);
+  sessBadge.classList.toggle("hidden", activeCount <= 0);
 
   const rail = document.getElementById("agentRail");
   const agents = t.agents || [];
@@ -374,13 +525,21 @@ function renderTelemetry() {
       const dotCls = a.busy ? "busy" : a.state === "running" ? "running" : a.last_error ? "error" : "stopped";
       const selected = state.filterAgent === a.agent_id ? "selected" : "";
       const runningTitle = (a.running_card_titles || [])[0] || "";
+      const metaHtml = runningTitle
+        ? `<span class="agent-meta-pill">⚡ ${esc(runningTitle.slice(0, 18))}</span>`
+        : a.active_session_count > 0
+        ? `<span class="agent-meta-pill">对话中 · ${a.active_session_count}</span>`
+        : a.recent_session_count > 0
+        ? `<span class="agent-meta-muted">${a.recent_session_count} 会话</span>`
+        : "";
       return `
         <div class="agent-chip ${selected}" data-agent-filter="${esc(a.agent_id)}" title="${esc(
         `${a.name} · ${a.state}${a.default_model ? ` · ${a.default_model}` : ""}`
       )}">
+          ${renderAvatarHtml(a, a.name)}
           <span class="agent-dot ${dotCls}"></span>
           <span>${esc(a.name)}</span>
-          ${runningTitle ? `<span class="agent-task-pill">⚡ ${esc(runningTitle)}</span>` : ""}
+          ${metaHtml}
         </div>`;
     })
     .join("");
@@ -392,13 +551,7 @@ function getFilteredCards() {
     if (state.filterAgent && c.assignee_id !== state.filterAgent) return false;
     if (state.filterPriority && c.priority !== state.filterPriority) return false;
     if (q) {
-      const hay = [
-        c.title,
-        c.description,
-        c.assignee_name,
-        c.assignee_id,
-        ...(c.tags || []),
-      ]
+      const hay = [c.title, c.description, c.assignee_name, c.assignee_id, ...(c.tags || [])]
         .join(" ")
         .toLowerCase();
       if (!hay.includes(q)) return false;
@@ -407,42 +560,56 @@ function getFilteredCards() {
   });
 }
 
-function renderBoard() {
-  const container = document.getElementById("boardColumns");
-  const filtered = getFilteredCards();
+function renderColumnHtml(col, filtered, agentsById) {
+  const colCards = filtered.filter((c) => c.column === col.key);
+  return `
+    <div class="column col-${col.key}" data-column="${col.key}">
+      <div class="column-header">
+        <div class="column-title-wrap">
+          <span class="col-dot"></span>
+          <span class="column-title">${col.label}</span>
+          <span class="column-count">${colCards.length}</span>
+        </div>
+        <button class="icon-btn" data-quick-add="${col.key}" title="在此列新建任务">+</button>
+      </div>
+      <div class="column-cards" data-dropzone="${col.key}">
+        ${
+          colCards.length
+            ? colCards.map((c) => renderCardHtml(c, agentsById)).join("")
+            : `<div class="column-empty">拖拽任务至此，或点击右上角 + 新建</div>`
+        }
+      </div>
+    </div>`;
+}
 
-  container.innerHTML = COLUMN_META.map((col) => {
-    const colCards = filtered.filter((c) => c.column === col.key);
-    return `
-      <div class="column col-${col.key}" data-column="${col.key}">
-        <div class="column-header">
-          <div class="column-title-wrap">
-            <span class="col-dot"></span>
-            <span class="column-title">${col.label}</span>
-            <span class="column-count">${colCards.length}</span>
-          </div>
-          <button class="icon-btn" data-quick-add="${col.key}" title="在此列新建任务">+</button>
-        </div>
-        <div class="column-cards" data-dropzone="${col.key}">
-          ${colCards.map((c) => renderCardHtml(c)).join("")}
-        </div>
-      </div>`;
-  }).join("");
+function renderBoard() {
+  const container = document.getElementById("kanbanView");
+  const filtered = getFilteredCards();
+  const agentsById = agentMap();
+
+  container.innerHTML = `
+    <div class="board-row board-row-top">
+      ${ROW_TOP_COLUMNS.map((col) => renderColumnHtml(col, filtered, agentsById)).join("")}
+    </div>
+    <div class="board-row board-row-bottom">
+      ${ROW_BOTTOM_COLUMNS.map((col) => renderColumnHtml(col, filtered, agentsById)).join("")}
+    </div>`;
 
   bindDragAndCardEvents();
 }
 
-function renderCardHtml(c) {
+function renderCardHtml(c, agentsById) {
   const live = state.livePreviews[c.id];
   const isRunning = c.run_status === "running" || c.run_status === "queued";
   const isFailed = c.run_status === "failed";
+  const agent = agentsById.get(c.assignee_id);
   const assigneeLabel =
     c.assignee_type === "agent"
-      ? `🤖 ${c.assignee_name || c.assignee_id}`
+      ? c.assignee_name || c.assignee_id
       : c.assignee_type === "human"
-      ? "👤 人工"
+      ? "人工处理"
       : "未指派";
-  const tokens = c.usage?.total_tokens ? ` · ${fmtTokens(c.usage.total_tokens)} tok` : "";
+  const tokens = c.usage?.total_tokens ? ` · ${fmtTokens(c.usage.total_tokens)}` : "";
 
   return `
     <article class="card ${isRunning ? "running" : ""} ${isFailed ? "failed" : ""}"
@@ -453,7 +620,9 @@ function renderCardHtml(c) {
       </div>
       ${
         live && (live.text || live.tool)
-          ? `<div class="card-stream-live">${live.tool ? `🔧 ${esc(live.tool)} ` : ""}${esc(live.text || "思考中…")}</div>`
+          ? `<div class="card-stream-live">${live.tool ? `🔧 ${esc(live.tool)} ` : ""}${esc(
+              live.text || "执行中…"
+            )}</div>`
           : c.last_error
           ? `<div class="card-error-line">⚠ ${esc(c.last_error.slice(0, 120))}</div>`
           : c.last_summary
@@ -468,7 +637,10 @@ function renderCardHtml(c) {
           : ""
       }
       <div class="card-footer">
-        <span class="card-assignee" title="${esc(assigneeLabel + tokens)}">${esc(assigneeLabel)}${esc(tokens)}</span>
+        <span class="card-assignee" title="${esc(assigneeLabel + tokens)}">
+          ${c.assignee_type === "agent" ? renderAvatarHtml(agent, assigneeLabel) : ""}
+          <span>${esc(assigneeLabel)}${esc(tokens)}</span>
+        </span>
         <div class="card-quick-actions">
           ${
             c.assignee_type === "agent" && !isRunning && c.column !== "done"
@@ -482,7 +654,9 @@ function renderCardHtml(c) {
           }
           ${
             c.thread_id && c.assignee_id
-              ? `<a class="btn btn-ghost btn-xs" href="/chat/${encodeURIComponent(c.assignee_id)}/${encodeURIComponent(c.thread_id)}" target="_blank" rel="noopener" title="打开专家会话" data-stop-click="1">↗</a>`
+              ? `<a class="btn btn-ghost btn-xs" href="/chat/${encodeURIComponent(
+                  c.assignee_id
+                )}/${encodeURIComponent(c.thread_id)}" target="_blank" rel="noopener" title="打开专家会话" data-stop-click="1">↗</a>`
               : ""
           }
         </div>
@@ -490,11 +664,103 @@ function renderCardHtml(c) {
     </article>`;
 }
 
+function renderSessions() {
+  const listEl = document.getElementById("sessionsList");
+  const all = state.telemetry?.sessions || [];
+  const agentsById = agentMap();
+  const q = state.filterQuery.trim().toLowerCase();
+
+  const filtered = all.filter((s) => {
+    if (state.onlyActiveSessions && !s.active) return false;
+    if (state.filterAgent && s.agent_id !== state.filterAgent) return false;
+    if (q) {
+      const hay = `${s.title} ${s.agent_name} ${s.agent_id} ${s.channel_type} ${s.thread_id}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    listEl.innerHTML = `<div class="muted">暂无匹配的专家会话记录</div>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered
+    .map((s) => {
+      const agent = agentsById.get(s.agent_id);
+      const colLabel = ALL_COLUMNS.find((c) => c.key === s.linked_card_column)?.label || s.linked_card_column;
+      return `
+        <div class="session-card ${s.active ? "is-active" : ""}">
+          <div class="session-card-head">
+            <div class="session-agent">
+              ${renderAvatarHtml(agent, s.agent_name)}
+              <span>${esc(s.agent_name)}</span>
+            </div>
+            <span class="session-status-pill ${s.active ? "active" : "idle"}">
+              <span class="agent-dot ${s.active ? "busy" : "running"}"></span>
+              ${s.active ? "对话进行中" : "空闲"}
+            </span>
+          </div>
+          <div class="session-title">${esc(s.title)}</div>
+          <div class="session-meta">
+            <span>通道: ${esc(s.channel_type)}</span>
+            <span>活跃: ${esc(fmtRelative(s.last_active || s.created_at))}</span>
+            <span>Token: ${esc(fmtTokens(s.total_tokens))}</span>
+          </div>
+          <div class="session-actions">
+            <div>
+              ${
+                s.linked_card_id
+                  ? `<button class="btn btn-ghost btn-xs" data-open-card="${esc(
+                      s.linked_card_id
+                    )}">已关联看板 · ${esc(colLabel)}</button>`
+                  : `<button class="btn btn-outline btn-xs" data-promote-agent="${esc(
+                      s.agent_id
+                    )}" data-promote-thread="${esc(s.thread_id)}" data-promote-title="${esc(
+                      s.title
+                    )}">+ 转为看板任务</button>`
+              }
+            </div>
+            <a class="btn btn-primary btn-xs" href="/chat/${encodeURIComponent(
+              s.agent_id
+            )}/${encodeURIComponent(s.thread_id)}" target="_blank" rel="noopener">打开会话 ↗</a>
+          </div>
+        </div>`;
+    })
+    .join("");
+
+  listEl.querySelectorAll("[data-open-card]").forEach((btn) => {
+    btn.addEventListener("click", () => void openCardModal(btn.dataset.openCard));
+  });
+  listEl.querySelectorAll("[data-promote-thread]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const card = await apiFetch("/api/board/sessions/promote", {
+          method: "POST",
+          body: JSON.stringify({
+            board_id: state.activeBoardId,
+            agent_id: btn.dataset.promoteAgent,
+            thread_id: btn.dataset.promoteThread,
+            title: btn.dataset.promoteTitle,
+          }),
+        });
+        upsertCardInState(card);
+        renderBoard();
+        await refreshTelemetry();
+        showToast(`已将「${card.title}」转为看板任务`, "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  });
+}
+
 function renderFeed() {
   const list = document.getElementById("feedList");
   const events = state.telemetry?.events || [];
+  document.getElementById("feedCountLabel").textContent = String(events.length);
   if (!events.length) {
-    list.innerHTML = `<div class="muted">暂无活动记录</div>`;
+    list.innerHTML = `<div class="muted" style="padding:12px;text-align:center;">暂无活动记录</div>`;
     return;
   }
   list.innerHTML = events
@@ -512,7 +778,7 @@ function renderFeed() {
 }
 
 // ---------------------------------------------------------------------------
-// Drag & Drop + Card interactions
+// Drag & Drop + Card Actions
 // ---------------------------------------------------------------------------
 
 function bindDragAndCardEvents() {
@@ -568,7 +834,7 @@ function bindDragAndCardEvents() {
       const existing = state.cards.find((c) => c.id === cid);
       if (!existing || existing.column === targetCol) return;
       try {
-        const updated = await apiFetch(`/api/kanban/cards/${encodeURIComponent(cid)}`, {
+        const updated = await apiFetch(`/api/board/cards/${encodeURIComponent(cid)}`, {
           method: "PATCH",
           body: JSON.stringify({ column: targetCol }),
         });
@@ -583,7 +849,7 @@ function bindDragAndCardEvents() {
 
 async function triggerDispatch(cardId) {
   try {
-    const updated = await apiFetch(`/api/kanban/cards/${encodeURIComponent(cardId)}/dispatch`, {
+    const updated = await apiFetch(`/api/board/cards/${encodeURIComponent(cardId)}/dispatch`, {
       method: "POST",
     });
     upsertCardInState(updated);
@@ -596,7 +862,7 @@ async function triggerDispatch(cardId) {
 
 async function triggerCancel(cardId) {
   try {
-    const updated = await apiFetch(`/api/kanban/cards/${encodeURIComponent(cardId)}/cancel`, {
+    const updated = await apiFetch(`/api/board/cards/${encodeURIComponent(cardId)}/cancel`, {
       method: "POST",
     });
     delete state.livePreviews[cardId];
@@ -657,7 +923,7 @@ function openNewCardModal(defaultColumn = "todo") {
 
 async function openCardModal(cardId) {
   try {
-    const card = await apiFetch(`/api/kanban/cards/${encodeURIComponent(cardId)}`);
+    const card = await apiFetch(`/api/board/cards/${encodeURIComponent(cardId)}`);
     state.activeDetailCardId = card.id;
     document.getElementById("cardModalTitle").textContent = `任务详情 · ${card.id}`;
     document.getElementById("cardId").value = card.id;
@@ -674,8 +940,7 @@ async function openCardModal(cardId) {
     document.getElementById("cardAutoDispatch").checked = Boolean(card.auto_dispatch);
     document.getElementById("cardAllowAllTools").checked = Boolean(card.allow_all_tools);
 
-    const runtimeSec = document.getElementById("cardRuntimeSection");
-    runtimeSec.classList.remove("hidden");
+    document.getElementById("cardRuntimeSection").classList.remove("hidden");
     document.getElementById("btnDeleteCard").classList.remove("hidden");
 
     const tokText = card.usage?.total_tokens ? `Token: ${fmtTokens(card.usage.total_tokens)}` : "Token: 0";
@@ -772,7 +1037,7 @@ function openVoiceModal() {
 }
 
 // ---------------------------------------------------------------------------
-// Event Wiring
+// Static Events Wiring
 // ---------------------------------------------------------------------------
 
 function bindStaticEvents() {
@@ -783,18 +1048,44 @@ function bindStaticEvents() {
     });
   });
 
-  document.getElementById("btnThemeToggle").addEventListener("click", toggleTheme);
-  document.getElementById("btnToggleFeed").addEventListener("click", () => {
-    document.getElementById("feedPanel").classList.toggle("collapsed");
+  document.getElementById("btnNavToggle").addEventListener("click", () => {
+    document.getElementById("navRail").classList.toggle("collapsed");
   });
-  document.getElementById("btnRefreshAll").addEventListener("click", () => void loadBootstrap());
-  document.getElementById("btnNewCard").addEventListener("click", () => openNewCardModal("todo"));
 
+  document.getElementById("btnThemeToggle").addEventListener("click", toggleTheme);
+
+  document.querySelectorAll("[data-view]").forEach((btn) => {
+    btn.addEventListener("click", () => setView(btn.dataset.view));
+  });
+
+  document.getElementById("btnLayoutToggle").addEventListener("click", () => {
+    state.layoutMode = state.layoutMode === "two-row" ? "single-row" : "two-row";
+    localStorage.setItem("octop_board_layout", state.layoutMode);
+    syncLayoutUI();
+  });
+
+  document.getElementById("btnToggleStrip").addEventListener("click", () => {
+    state.agentsStripCollapsed = !state.agentsStripCollapsed;
+    localStorage.setItem("octop_board_strip_collapsed", state.agentsStripCollapsed ? "1" : "0");
+    syncStripUI();
+  });
+
+  document.getElementById("btnToggleFeed").addEventListener("click", () => setFeedOpen(!state.feedOpen));
+  document.getElementById("btnCloseFeed").addEventListener("click", () => setFeedOpen(false));
+  document.getElementById("btnFeedEdgeOpen").addEventListener("click", () => setFeedOpen(true));
+
+  document.getElementById("btnRefreshAll").addEventListener("click", () => void loadBootstrap());
+  document.getElementById("btnRefreshSessions").addEventListener("click", () => void refreshTelemetry());
+  document.getElementById("onlyActiveSessions").addEventListener("change", (e) => {
+    state.onlyActiveSessions = e.target.checked;
+    renderSessions();
+  });
+
+  document.getElementById("btnNewCard").addEventListener("click", () => openNewCardModal("todo"));
   document.getElementById("boardSelect").addEventListener("change", (e) => {
     state.activeBoardId = e.target.value;
     void loadBootstrap(state.activeBoardId);
   });
-
   document.getElementById("btnNewBoard").addEventListener("click", () => openBoardModal(null));
   document.getElementById("btnBoardSettings").addEventListener("click", () => {
     const cur = state.boards.find((b) => b.id === state.activeBoardId);
@@ -804,11 +1095,13 @@ function bindStaticEvents() {
   document.getElementById("searchInput").addEventListener("input", (e) => {
     state.filterQuery = e.target.value;
     renderBoard();
+    if (state.view === "sessions") renderSessions();
   });
   document.getElementById("filterAgent").addEventListener("change", (e) => {
     state.filterAgent = e.target.value;
     renderTelemetry();
     renderBoard();
+    if (state.view === "sessions") renderSessions();
   });
   document.getElementById("filterPriority").addEventListener("change", (e) => {
     state.filterPriority = e.target.value;
@@ -823,6 +1116,7 @@ function bindStaticEvents() {
     document.getElementById("filterAgent").value = state.filterAgent;
     renderTelemetry();
     renderBoard();
+    if (state.view === "sessions") renderSessions();
   });
 
   document.getElementById("btnVoiceToggle").addEventListener("click", () => {
@@ -865,11 +1159,11 @@ function bindStaticEvents() {
     };
     try {
       const saved = id
-        ? await apiFetch(`/api/kanban/cards/${encodeURIComponent(id)}`, {
+        ? await apiFetch(`/api/board/cards/${encodeURIComponent(id)}`, {
             method: "PATCH",
             body: JSON.stringify(payload),
           })
-        : await apiFetch("/api/kanban/cards", {
+        : await apiFetch("/api/board/cards", {
             method: "POST",
             body: JSON.stringify(payload),
           });
@@ -888,7 +1182,7 @@ function bindStaticEvents() {
     const id = document.getElementById("cardId").value.trim();
     if (!id || !window.confirm("确定删除该任务卡？")) return;
     try {
-      await apiFetch(`/api/kanban/cards/${encodeURIComponent(id)}`, { method: "DELETE" });
+      await apiFetch(`/api/board/cards/${encodeURIComponent(id)}`, { method: "DELETE" });
       state.cards = state.cards.filter((c) => c.id !== id);
       document.getElementById("cardModal").classList.add("hidden");
       state.activeDetailCardId = null;
@@ -944,7 +1238,7 @@ function bindStaticEvents() {
     const body = input.value.trim();
     if (!id || !body) return;
     try {
-      await apiFetch(`/api/kanban/cards/${encodeURIComponent(id)}/comments`, {
+      await apiFetch(`/api/board/cards/${encodeURIComponent(id)}/comments`, {
         method: "POST",
         body: JSON.stringify({ body }),
       });
@@ -967,11 +1261,11 @@ function bindStaticEvents() {
     };
     try {
       const saved = editId
-        ? await apiFetch(`/api/kanban/boards/${encodeURIComponent(editId)}`, {
+        ? await apiFetch(`/api/board/boards/${encodeURIComponent(editId)}`, {
             method: "PATCH",
             body: JSON.stringify(payload),
           })
-        : await apiFetch("/api/kanban/boards", {
+        : await apiFetch("/api/board/boards", {
             method: "POST",
             body: JSON.stringify(payload),
           });
@@ -987,7 +1281,7 @@ function bindStaticEvents() {
     const editId = document.getElementById("boardEditId").value.trim();
     if (!editId || !window.confirm("确定删除该看板及其全部任务卡？")) return;
     try {
-      await apiFetch(`/api/kanban/boards/${encodeURIComponent(editId)}`, { method: "DELETE" });
+      await apiFetch(`/api/board/boards/${encodeURIComponent(editId)}`, { method: "DELETE" });
       document.getElementById("boardModal").classList.add("hidden");
       state.activeBoardId = null;
       await loadBootstrap(null);
@@ -1027,7 +1321,7 @@ function bindStaticEvents() {
       agent_voices: agentVoices,
     };
     try {
-      state.voiceSettings = await apiFetch("/api/kanban/voice/settings", {
+      state.voiceSettings = await apiFetch("/api/board/voice/settings", {
         method: "PUT",
         body: JSON.stringify(payload),
       });
@@ -1040,10 +1334,10 @@ function bindStaticEvents() {
 
   document.getElementById("btnTestVoice").addEventListener("click", async () => {
     try {
-      const announcement = await apiFetch("/api/kanban/voice/test", {
+      const announcement = await apiFetch("/api/board/voice/test", {
         method: "POST",
         body: JSON.stringify({
-          text: "Octop 看板语音播报测试正常，当前所有监控通道在线。",
+          text: "Octop Board 语音播报测试正常，当前所有监控通道在线。",
         }),
       });
       announcer.enqueue(announcement, { force: true });
@@ -1058,8 +1352,11 @@ function bindStaticEvents() {
 // ---------------------------------------------------------------------------
 
 async function boot() {
-  initTheme();
+  applyOctopAppearance(null);
   bindStaticEvents();
+  syncLayoutUI();
+  syncFeedPanelUI();
+  syncStripUI();
   if (!getAuthToken()) {
     document.getElementById("authOverlay").classList.remove("hidden");
     return;
