@@ -164,7 +164,7 @@ def test_router_api_sessions_and_static_spa(tmp_path: Path) -> None:
 
     # SPA, static files & legacy /kanban redirect
     assert client.get("/board").status_code == 200
-    assert "Octop Board" in client.get("/board").text
+    assert "看板" in client.get("/board").text
     assert client.get("/board/static/app.js").status_code == 200
     assert client.get("/board/static/voice.js").status_code == 200
     assert client.get("/board/static/../extension.py").status_code == 404
@@ -424,7 +424,10 @@ async def test_config_and_settings_provider(tmp_path: Path, monkeypatch: pytest.
     assert len(items) == 1
     assert items[0].key == "ext:board"
     assert items[0].path == "/ops-board"
-    assert items[0].labels == {"zh": "控制总台", "en": "Mission Board"}
+    assert items[0].full_page is False
+    assert items[0].labels["zh"] == "控制总台"
+    assert items[0].labels["en"] == "Mission Board"
+    assert items[0].labels["ja"] == "ボード"
     assert items[0].group == "control"
 
     # Disabling nav hides sidebar entry immediately

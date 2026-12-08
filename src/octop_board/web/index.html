@@ -3,81 +3,52 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Octop Board · 控制总台</title>
+  <title>看板 · Octop</title>
   <link rel="stylesheet" href="/board/static/app.css" />
 </head>
 <body>
   <div id="app" class="app-layout">
-    <!-- Octop-style Left Sidebar Rail -->
-    <aside id="navRail" class="nav-rail collapsed" aria-label="主导航">
-      <div class="nav-rail-top">
-        <a class="nav-brand" href="/chat" title="Octop">
-          <span class="nav-brand-mark" aria-hidden="true">O</span>
-          <span class="nav-label nav-brand-text">Octop</span>
-        </a>
-        <button id="btnNavToggle" class="nav-collapse-btn" title="展开/收起导航" aria-label="展开或收起导航">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
-        </button>
-      </div>
+    <!-- Dashboard PageShell-aligned Main Container -->
+    <div class="main-shell page-shell">
+      <!-- Row 1: Fixed PageShell Title Row (20px/600 title + subtitle left, Segmented tabs + primary CTA right) -->
+      <header class="page-title-row">
+        <div class="page-title-left">
+          <div class="page-title-line">
+            <h1 id="pageTitle" class="page-title">看板</h1>
+            <span id="wsBadge" class="ws-pill ws-connecting" title="实时推送连接状态">
+              <span class="ws-dot"></span><span id="wsBadgeText">连接中</span>
+            </span>
+            <a id="btnBackOctop" class="btn btn-ghost btn-xs standalone-only" href="/chat" title="返回 Octop 主界面">← Octop</a>
+          </div>
+          <p id="pageSubtitle" class="page-subtitle">多专家异步任务编排、实时会话监控与语音播报</p>
+        </div>
 
-      <nav class="nav-items">
-        <a class="nav-item" href="/chat" title="对话">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-          <span class="nav-label">对话</span>
-        </a>
-        <a class="nav-item" href="/experts" title="专家">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
-          <span class="nav-label">专家</span>
-        </a>
-        <a class="nav-item active" href="/board" title="控制总台 (Board)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
-          <span class="nav-label">控制总台</span>
-        </a>
-        <a class="nav-item" href="/tasks" title="定时任务">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M10 2h4"/></svg>
-          <span class="nav-label">定时任务</span>
-        </a>
-        <a class="nav-item" href="/token-usage" title="用量统计">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-          <span class="nav-label">用量统计</span>
-        </a>
-        <a class="nav-item" href="/admin/plugins" title="插件管理">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
-          <span class="nav-label">插件管理</span>
-        </a>
-      </nav>
-
-      <div class="nav-rail-bottom">
-        <button id="btnThemeToggle" class="nav-item nav-btn" title="切换深浅主题">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-          <span class="nav-label">切换主题</span>
-        </button>
-      </div>
-    </aside>
-
-    <!-- Main Page Shell -->
-    <div class="main-shell">
-      <!-- PageShell Header -->
-      <header class="page-header">
-        <div class="header-left">
+        <div class="page-title-actions">
           <div class="segmented-tabs" role="tablist" aria-label="视图切换">
             <button id="tabKanban" class="seg-tab active" role="tab" aria-selected="true" data-view="kanban">
-              任务看板
+              看板
             </button>
             <button id="tabSessions" class="seg-tab" role="tab" aria-selected="false" data-view="sessions">
               会话监控
               <span id="sessionsActiveBadge" class="tab-badge hidden">0</span>
             </button>
           </div>
+          <button id="btnThemeToggle" class="btn btn-ghost btn-sm standalone-only" title="切换深浅主题">主题</button>
+          <button id="btnNewCard" class="btn btn-primary">+ 新建任务</button>
+        </div>
+      </header>
 
+      <!-- Row 2: Control & Filter Bar (aligned with Octop PageShell .agentBar card) -->
+      <section class="control-bar" aria-label="看板工具栏">
+        <div class="control-bar-left">
           <div class="board-switcher">
             <select id="boardSelect" class="select-input" aria-label="选择看板"></select>
             <button id="btnNewBoard" class="btn btn-ghost btn-sm" title="新建看板">+ 看板</button>
             <button id="btnBoardSettings" class="btn btn-ghost btn-sm" title="看板设置">设置</button>
           </div>
-        </div>
 
-        <div class="header-right">
+          <span class="bar-divider" aria-hidden="true"></span>
+
           <div class="filter-bar">
             <input id="searchInput" class="search-input" type="search" placeholder="搜索任务 / 会话 / 专家…" />
             <select id="filterAgent" class="select-input select-sm" aria-label="按专家筛选">
@@ -91,11 +62,10 @@
               <option value="low">低</option>
             </select>
           </div>
+        </div>
 
+        <div class="control-bar-right">
           <button id="btnLayoutToggle" class="btn btn-ghost btn-sm" title="切换两排总览 / 单排宽屏">两排视图</button>
-          <span id="wsBadge" class="ws-pill ws-connecting" title="实时推送连接状态">
-            <span class="ws-dot"></span><span id="wsBadgeText">连接中</span>
-          </span>
           <button id="btnVoiceToggle" class="btn btn-voice btn-sm" title="开启或静音语音播报（首次点击自动解锁浏览器音频）">
             <span id="voiceIcon">🔇</span>
             <span id="voiceLabel">开启播报</span>
@@ -104,11 +74,10 @@
           <button id="btnToggleFeed" class="btn btn-ghost btn-sm" title="展开/收起实时活动流">
             活动流 <span id="feedUnreadBadge" class="tab-badge hidden">0</span>
           </button>
-          <button id="btnNewCard" class="btn btn-primary btn-sm">+ 新建任务</button>
         </div>
-      </header>
+      </section>
 
-      <!-- Collapsible Telemetry & Agent Fleet Strip -->
+      <!-- Row 3: Collapsible Telemetry & Agent Fleet Strip -->
       <section class="telemetry-strip" id="telemetryStrip" aria-label="实时态势与专家状态">
         <div class="telemetry-row">
           <div class="kpi-inline">

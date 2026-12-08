@@ -1,7 +1,7 @@
 const ZH = {
-  title: "Octop Board 控制总台设置",
+  title: "看板设置",
   subtitle: "配置 Octop 侧边栏入口、页面路径，以及数据库与调度器运行参数（优先级：环境变量 > 配置文件 > 默认值）。",
-  openBoard: "打开控制总台",
+  openBoard: "独立窗口打开",
   sidebarSection: "侧边栏入口",
   navEnabled: "在 Octop 侧边栏显示入口",
   navEnabledHelp: "关闭后，Octop 侧边栏会隐藏入口，但直接访问页面 URL 仍可用。",
@@ -53,9 +53,9 @@ const ZH = {
 };
 
 const EN = {
-  title: "Octop Board Settings",
+  title: "Board Settings",
   subtitle: "Configure Octop sidebar navigation, page path, SQLite DB path, and dispatcher polling (precedence: env > config file > default).",
-  openBoard: "Open Board",
+  openBoard: "Open Standalone",
   sidebarSection: "Sidebar Entry",
   navEnabled: "Show in Octop sidebar",
   navEnabledHelp: "Hides the sidebar shortcut when disabled; the direct URL remains reachable.",
@@ -228,7 +228,7 @@ export function createSettingsPanel(host) {
     const handleResetDefaults = () => {
       form.setFieldsValue({
         nav_enabled: true,
-        nav_label_zh: "任务看板",
+        nav_label_zh: "看板",
         nav_label_en: "Board",
         nav_path: "/board",
         nav_group: "top",
@@ -323,7 +323,7 @@ export function createSettingsPanel(host) {
               label: dict.navLabelZh,
               rules: [{ required: true, max: 40 }],
             },
-            h(Input, { maxLength: 40, placeholder: "任务看板" }),
+            h(Input, { maxLength: 40, placeholder: "看板" }),
           ),
           h(
             Form.Item,

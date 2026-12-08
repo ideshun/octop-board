@@ -190,6 +190,122 @@ function renderAvatarHtml(agent, fallbackName = "A") {
   return `<span class="agent-avatar">${fallback}</span>`;
 }
 
+const IS_EMBEDDED =
+  new URLSearchParams(window.location.search).get("embed") === "1" ||
+  window.self !== window.top;
+
+if (IS_EMBEDDED) {
+  document.documentElement.classList.add("is-embedded");
+}
+
+const LOCALE_TITLES = {
+  zh: {
+    title: "看板",
+    subtitle: "多专家异步任务编排、实时会话监控与语音播报",
+    tabKanban: "看板",
+    tabSessions: "会话监控",
+    newCard: "+ 新建任务",
+  },
+  en: {
+    title: "Board",
+    subtitle: "Multi-agent async task board, live session monitor & voice announcer",
+    tabKanban: "Board",
+    tabSessions: "Sessions",
+    newCard: "+ New Task",
+  },
+  ja: {
+    title: "ボード",
+    subtitle: "マルチエージェント非同期タスクボード・ライブセッション監視・音声通知",
+    tabKanban: "ボード",
+    tabSessions: "セッション",
+    newCard: "+ 新規タスク",
+  },
+  ko: {
+    title: "보드",
+    subtitle: "멀티 에이전트 비동기 작업 보드, 실시간 세션 모니터 및 음성 알림",
+    tabKanban: "보드",
+    tabSessions: "세션",
+    newCard: "+ 새 작업",
+  },
+  fr: {
+    title: "Tableau",
+    subtitle: "Tableau de tâches multi-agents, suivi des sessions et annonces vocales",
+    tabKanban: "Tableau",
+    tabSessions: "Sessions",
+    newCard: "+ Nouvelle tâche",
+  },
+  de: {
+    title: "Board",
+    subtitle: "Multi-Agent-Aufgabenboard, Live-Sitzungsmonitor & Sprachansagen",
+    tabKanban: "Board",
+    tabSessions: "Sitzungen",
+    newCard: "+ Neue Aufgabe",
+  },
+  es: {
+    title: "Tablero",
+    subtitle: "Tablero asíncrono multi-agente, monitor de sesiones y avisos de voz",
+    tabKanban: "Tablero",
+    tabSessions: "Sesiones",
+    newCard: "+ Nueva tarea",
+  },
+};
+
+function applyLocaleHeader(rawLocale) {
+  const base = String(
+    rawLocale || localStorage.getItem("i18nextLng") || navigator.language || "zh",
+  )
+    .toLowerCase()
+    .split(/[-_]/)[0];
+  const copy = LOCALE_TITLES[base] || LOCALE_TITLES.en;
+  const titleEl = document.getElementById("pageTitle");
+  const subEl = document.getElementById("pageSubtitle");
+  const tabKanban = document.getElementById("tabKanban");
+  const tabSessions = document.getElementById("tabSessions");
+  const newBtn = document.getElementById("btnNewCard");
+  if (titleEl) titleEl.textContent = copy.title;
+  if (subEl) subEl.textContent = copy.subtitle;
+  if (tabKanban) tabKanban.textContent = copy.tabKanban;
+  if (tabSessions) {
+    const badge = document.getElementById("sessionsActiveBadge");
+    tabSessions.textContent = `${copy.tabSessions} `;
+    if (badge) tabSessions.appendChild(badge);
+  }
+  if (newBtn) newBtn.textContent = copy.newCard;
+  document.title = `${copy.title} · Octop`;
+}
+
+function applyHostContext(ctx) {
+  if (!ctx || typeof ctx !== "object") return;
+  if (ctx.theme === "dark" || ctx.theme === "light") {
+    document.documentElement.setAttribute("data-theme", ctx.theme);
+    const root = document.documentElement.style;
+    if (ctx.palette === "custom" && /^#[0-9a-fA-F]{6}$/.test(ctx.customColor || "")) {
+      root.setProperty("--fn-color-brand", ctx.customColor);
+      root.setProperty("--fn-color-brand-hover", ctx.customColor);
+      root.setProperty("--fn-on-brand", "#ffffff");
+      root.setProperty("--fn-color-brand-bg", `${ctx.customColor}20`);
+    } else if (ctx.palette) {
+      const p = PALETTE_BRAND[ctx.palette] || PALETTE_BRAND.rose;
+      const brand = ctx.theme === "dark" ? p.dark : p.light;
+      const onBrand = ctx.theme === "dark" ? p.onDark : p.onLight;
+      root.setProperty("--fn-color-brand", brand);
+      root.setProperty("--fn-color-brand-hover", brand);
+      root.setProperty("--fn-on-brand", onBrand);
+    }
+  }
+  if (ctx.locale) {
+    applyLocaleHeader(ctx.locale);
+  }
+}
+
+window.addEventListener("message", (event) => {
+  if (event.origin !== window.location.origin) return;
+  const data = event.data;
+  if (data && typeof data === "object" && data.type === "octop:host-context") {
+    applyHostContext(data);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Theme & Brand Palette sync with Octop Dashboard
 // ---------------------------------------------------------------------------
@@ -1329,11 +1445,25 @@ function bindStaticEvents() {
     });
   });
 
-  document.getElementById("btnNavToggle").addEventListener("click", () => {
-    document.getElementById("navRail").classList.toggle("collapsed");
-  });
+  const themeBtn = document.getElementById("btnThemeToggle");
+  if (themeBtn) themeBtn.addEventListener("click", toggleTheme);
 
-  document.getElementById("btnThemeToggle").addEventListener("click", toggleTheme);
+  // In embedded Dashboard mode, route /chat/... links through the parent Octop SPA.
+  if (IS_EMBEDDED) {
+    document.addEventListener("click", (event) => {
+      const link = event.target.closest?.("a[href]");
+      if (!link) return;
+      const href = link.getAttribute("href") || "";
+      if (href.startsWith("/chat/") || href === "/chat") {
+        event.preventDefault();
+        window.parent.postMessage(
+          { type: "octop:navigate", path: href },
+          window.location.origin,
+        );
+      }
+    });
+  }
+  applyLocaleHeader();
 
   document.querySelectorAll("[data-view]").forEach((btn) => {
     btn.addEventListener("click", () => setView(btn.dataset.view));

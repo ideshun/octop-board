@@ -14,8 +14,17 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_NAV_ENABLED = True
-DEFAULT_NAV_LABEL_ZH = "任务看板"
+DEFAULT_NAV_LABEL_ZH = "看板"
 DEFAULT_NAV_LABEL_EN = "Board"
+DEFAULT_NAV_LABELS_EXTRA: dict[str, str] = {
+    "ja": "ボード",
+    "ko": "보드",
+    "fr": "Tableau",
+    "de": "Board",
+    "es": "Tablero",
+    "pt": "Quadro",
+    "ru": "Доска",
+}
 DEFAULT_NAV_PATH = "/board"
 DEFAULT_NAV_GROUP = "top"
 DEFAULT_NAV_ICON = "kanban"

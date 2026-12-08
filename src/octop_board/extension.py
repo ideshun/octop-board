@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from octop_board.config import (
+    DEFAULT_NAV_LABELS_EXTRA,
     DEFAULT_NAV_PATH,
     BoardConfig,
     load_config,
@@ -107,12 +108,13 @@ class BoardExtension:
                 path=active_path,
                 label=cfg.nav_label_en or cfg.nav_label_zh or "Board",
                 labels={
+                    **DEFAULT_NAV_LABELS_EXTRA,
                     "zh": cfg.nav_label_zh,
                     "en": cfg.nav_label_en,
                 },
                 icon=cfg.nav_icon,
                 group=cfg.nav_group,
-                full_page=True,
+                full_page=False,
                 order=25,
             )
         ]
