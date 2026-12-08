@@ -1,5 +1,5 @@
 id: octop-board
-version: 0.1.0
+version: 0.2.0
 name: 看板
 description: 让专家读写看板任务卡（列出、查看、创建、评论、阻塞、完成），并提供侧边栏与运行参数配置
 kind: tool

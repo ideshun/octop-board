@@ -93,7 +93,7 @@ Install into the same Python virtual environment that runs Octop:
 ```bash
 # From a GitHub Release wheel (recommended)
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps \
-  https://github.com/ideshun/octop-board/releases/download/v0.1.0/octop_board-0.1.0-py3-none-any.whl
+  https://github.com/ideshun/octop-board/releases/download/v0.2.0/octop_board-0.2.0-py3-none-any.whl
 
 # Or from a local clone (editable mode for development)
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-board
@@ -105,7 +105,7 @@ Restart your Octop service, then open **`http://<your-octop-host>:<port>/board`*
 
 Installing the tool plugin exposes `board_*` tools (`board_list`, `board_show`, `board_create`, `board_comment`, `board_block`, `board_complete`) so your Octop agents can read and update the board autonomously from any chat or IM channel.
 
-- **Via Octop Dashboard**: Go to **Admin → Plugins → Install from URL**, and paste the plugin ZIP URL from the [Releases](https://github.com/ideshun/octop-board/releases) page (`octop-board-plugin-v0.1.0.zip`).
+- **Via Octop Dashboard**: Go to **Admin → Plugins → Install from URL**, and paste the plugin ZIP URL from the [Releases](https://github.com/ideshun/octop-board/releases) page (`octop-board-plugin-v0.2.0.zip`).
 - **Via CLI**:
   ```bash
   octop plugin install ./octop-board --force

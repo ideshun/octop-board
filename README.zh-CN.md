@@ -72,7 +72,7 @@
 ```bash
 # 方式 A：直接安装 GitHub Release 发布的 Wheel 包（推荐）
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps \
-  https://github.com/ideshun/octop-board/releases/download/v0.1.0/octop_board-0.1.0-py3-none-any.whl
+  https://github.com/ideshun/octop-board/releases/download/v0.2.0/octop_board-0.2.0-py3-none-any.whl
 
 # 方式 B：本地源码开发态安装
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-board
@@ -84,7 +84,7 @@ uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-boa
 
 安装后可向专家暴露 6 个工具（`board_list`、`board_show`、`board_create`、`board_comment`、`board_block`、`board_complete`），使专家能在普通对话、IM 群聊或任务执行过程中自主读写看板：
 
-- **通过 Octop 网页后台**：进入 **系统管理 → 插件管理 → 安装**，粘贴 [Releases](https://github.com/ideshun/octop-board/releases) 中的插件包直链（`octop-board-plugin-v0.1.0.zip`）。
+- **通过 Octop 网页后台**：进入 **系统管理 → 插件管理 → 安装**，粘贴 [Releases](https://github.com/ideshun/octop-board/releases) 中的插件包直链（`octop-board-plugin-v0.2.0.zip`）。
 - **通过命令行**：
   ```bash
   octop plugin install ./octop-board --force

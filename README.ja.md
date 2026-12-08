@@ -43,7 +43,7 @@
 ```bash
 # GitHub Release からインストール（推奨）
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps \
-  https://github.com/ideshun/octop-board/releases/download/v0.1.0/octop_board-0.1.0-py3-none-any.whl
+  https://github.com/ideshun/octop-board/releases/download/v0.2.0/octop_board-0.2.0-py3-none-any.whl
 
 # ローカルソースからの開発インストール
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-board
@@ -55,7 +55,7 @@ Octop を再起動後、ログイン済みブラウザから **`http://<Octopホ
 
 `board_list / board_show / board_create / board_comment / board_block / board_complete` の 6 ツールをエージェントに提供し、チャットや IM グループから自律的にボード操作できるようになります。
 
-- **ダッシュボードから**：**管理 → プラグイン → URL からインストール** に [Releases](https://github.com/ideshun/octop-board/releases) の `octop-board-plugin-v0.1.0.zip` を指定します。
+- **ダッシュボードから**：**管理 → プラグイン → URL からインストール** に [Releases](https://github.com/ideshun/octop-board/releases) の `octop-board-plugin-v0.2.0.zip` を指定します。
 - **CLI から**：
   ```bash
   octop plugin install ./octop-board --force

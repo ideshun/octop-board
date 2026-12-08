@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "octop-board"
-version = "0.1.0"
+version = "0.2.0"
 description = "Mission Control, Agent Session Monitoring, Async Task Board & Voice Announcer extension for Octop."
 readme = "README.md"
 requires-python = ">=3.11"
