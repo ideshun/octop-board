@@ -230,7 +230,7 @@ class KanbanDispatcher:
         triage_agent_id: str = "",
         extra_guidance: str = "",
     ) -> dict[str, Any]:
-        """Hermes Triage decomposer: break one macro task into linked Todo sub-cards."""
+        """Triage decomposer: break one macro task into linked Todo sub-cards."""
         card = self._store.get_card(card_id, user_id=user_id)
         if card is None:
             raise LookupError(f"card {card_id!r} not found")
@@ -259,9 +259,7 @@ class KanbanDispatcher:
         services = getattr(self._server, "services", None)
         if runtime is not None and services is not None:
             owned = list(runtime.agent_registry.list_agents(user_id))
-            shared = list(
-                services.agent_repo.list_shared(exclude_user_id=user_id, viewer_user_id=user_id)
-            )
+            shared = list(services.agent_repo.list_shared(exclude_user_id=user_id, viewer_user_id=user_id))
             for row in [*shared, *owned]:
                 aid = str(row.agent_id)
                 name = str(getattr(row, "name", None) or aid)
@@ -270,7 +268,7 @@ class KanbanDispatcher:
                 roster_lines.append(f"- `{aid}` ({name}): {desc}")
 
         system = (
-            "你是 Hermes 风格的看板任务梳理拆解器（Triage Decomposer）。"
+            "你是看板任务智能梳理与拆解助手（Triage Decomposer）。"
             "请把用户的宏观需求拆解为 2 到 5 张独立、可验证、可执行的小任务卡，严格只返回一个 JSON 数组，"
             "不要输出任何额外解释。数组中每个对象的字段：\n"
             '- "title": 简明任务标题（不超过 40 字）\n'
@@ -317,7 +315,9 @@ class KanbanDispatcher:
             if sub_prio not in ("urgent", "high", "medium", "low"):
                 sub_prio = "medium"
             raw_tags = item.get("tags")
-            sub_tags = [str(t).strip() for t in raw_tags if str(t).strip()] if isinstance(raw_tags, list) else []
+            sub_tags = (
+                [str(t).strip() for t in raw_tags if str(t).strip()] if isinstance(raw_tags, list) else []
+            )
             if "triage-subtask" not in sub_tags:
                 sub_tags.append("triage-subtask")
 

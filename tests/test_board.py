@@ -245,7 +245,12 @@ async def test_triage_decompose_creates_linked_subtasks(tmp_path: Path) -> None:
         )
 
     fake_agent_row = SimpleNamespace(
-        agent_id="expert-1", name="架构专家", description="全栈", last_state="running", user_id=1, default_model=""
+        agent_id="expert-1",
+        name="架构专家",
+        description="全栈",
+        last_state="running",
+        user_id=1,
+        default_model="",
     )
     fake_server = SimpleNamespace(
         app_runtime=SimpleNamespace(

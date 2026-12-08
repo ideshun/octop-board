@@ -23,23 +23,12 @@ from octop_board.models import (
 
 
 def default_db_path() -> Path:
-    env_path = os.environ.get("OCTOP_BOARD_DB", "").strip() or os.environ.get("OCTOP_KANBAN_DB", "").strip()
+    env_path = os.environ.get("OCTOP_BOARD_DB", "").strip()
     if env_path:
         return Path(env_path).expanduser()
     octop_home = os.environ.get("OCTOP_HOME", "").strip()
     base = Path(octop_home).expanduser() if octop_home else (Path.home() / ".octop")
-    board_db = base / "board.db"
-    legacy_db = base / "kanban.db"
-    if not board_db.exists() and legacy_db.exists():
-        try:
-            legacy_db.rename(board_db)
-            for suffix in ("-wal", "-shm"):
-                old_sidecar = Path(f"{legacy_db}{suffix}")
-                if old_sidecar.exists():
-                    old_sidecar.rename(Path(f"{board_db}{suffix}"))
-        except OSError:
-            return legacy_db
-    return board_db
+    return base / "board.db"
 
 
 def _now() -> float:
@@ -191,9 +180,7 @@ class KanbanStore:
             if "triage_agent_id" not in board_cols:
                 conn.execute("ALTER TABLE boards ADD COLUMN triage_agent_id TEXT NOT NULL DEFAULT ''")
             if "triage_auto_decompose" not in board_cols:
-                conn.execute(
-                    "ALTER TABLE boards ADD COLUMN triage_auto_decompose INTEGER NOT NULL DEFAULT 0"
-                )
+                conn.execute("ALTER TABLE boards ADD COLUMN triage_auto_decompose INTEGER NOT NULL DEFAULT 0")
 
     # ------------------------------------------------------------------
     # Boards
@@ -314,13 +301,9 @@ class KanbanStore:
             else max(1, min(10, int(wip_limit_per_agent)))
         )
         new_auto = current["auto_dispatch"] if auto_dispatch is None else bool(auto_dispatch)
-        new_triage_agent = (
-            current["triage_agent_id"] if triage_agent_id is None else triage_agent_id.strip()
-        )
+        new_triage_agent = current["triage_agent_id"] if triage_agent_id is None else triage_agent_id.strip()
         new_triage_auto = (
-            current["triage_auto_decompose"]
-            if triage_auto_decompose is None
-            else bool(triage_auto_decompose)
+            current["triage_auto_decompose"] if triage_auto_decompose is None else bool(triage_auto_decompose)
         )
         now = _now()
         with self._connect() as conn:

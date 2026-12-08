@@ -27,23 +27,11 @@ class BoardExtension:
     def _ensure_store(self, server: Any | None = None) -> KanbanStore:
         if self._store is not None:
             return self._store
-        env_db = os.environ.get("OCTOP_BOARD_DB", "").strip() or os.environ.get("OCTOP_KANBAN_DB", "").strip()
+        env_db = os.environ.get("OCTOP_BOARD_DB", "").strip()
         if env_db:
             db_path = Path(env_db).expanduser()
         elif server is not None and getattr(server, "paths", None) is not None:
-            root = Path(server.paths.root)
-            board_db = root / "board.db"
-            legacy_db = root / "kanban.db"
-            if not board_db.exists() and legacy_db.exists():
-                try:
-                    legacy_db.rename(board_db)
-                    for suffix in ("-wal", "-shm"):
-                        old_sc = Path(f"{legacy_db}{suffix}")
-                        if old_sc.exists():
-                            old_sc.rename(Path(f"{board_db}{suffix}"))
-                except OSError:
-                    board_db = legacy_db
-            db_path = board_db
+            db_path = Path(server.paths.root) / "board.db"
         else:
             db_path = default_db_path()
         self._store = KanbanStore(db_path)
@@ -62,9 +50,7 @@ class BoardExtension:
 
     async def on_startup(self, server: Any) -> None:
         store = self._ensure_store(server)
-        poll_sec = float(
-            os.environ.get("OCTOP_BOARD_POLL_SECONDS") or os.environ.get("OCTOP_KANBAN_POLL_SECONDS") or "3.0"
-        )
+        poll_sec = float(os.environ.get("OCTOP_BOARD_POLL_SECONDS") or "3.0")
         self._dispatcher = KanbanDispatcher(
             server=server,
             store=store,

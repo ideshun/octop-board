@@ -1,44 +1,169 @@
-# octop-board
+<div align="center">
 
-结合 **Hermes 风格异步任务看板**、**OpenClaw Mission Control 多专家会话状态监控** 与 **事件驱动语音播报** 的 Octop 零侵入扩展包。
+# Octop Board
 
-## 核心能力
+**Mission Control, Agent Session Monitoring, Async Task Orchestration & Voice Announcements for [Octop](https://github.com/TencentCloud/Octop)**
 
-1. **零改动 Octop 主仓接入**：通过 Octop 官方 `octop.extensions` 入口点自动挂载 `/board`（兼容 `/kanban` 302 跳转）、`/api/board/*` 与 `/ws/board`，同源复用 Octop 登录态、JWT 鉴权与 Design System v3 主题/色板配置。
-2. **多入口任务创建与异步派工（Hermes 风格）**：
-   - 看板 UI 直接创建、HTML5 跨列拖拽（默认两排总览 + 列内独立滚动条，支持切换单排）；
-   - 配套 Harness `kind: tool` 插件（`board_list / board_show / board_create / board_comment / board_block / board_complete`），支持在任意对话、IM 群聊或定时任务中让专家直接建卡/拆解子任务/回写进度；
-   - 支持在「会话监控」中将任意专家的现有会话一键转为看板任务。
-   - 后台 Dispatcher 按优先级、前置依赖与单专家 WIP 上限异步派工，每张卡绑定标准 Octop Dashboard 会话线程并投影完整消息历史，可直接打开 `/chat/{agentId}/{threadId}` 查看或接管。
-3. **专家实时会话状态监控（OpenClaw Fleet & Sessions 风格）**：
-   - 顶部可折叠态势条 + 专家头像状态矩阵（在线/忙碌/离线/报错 + 活跃会话数）；
-   - 独立「会话监控」视图展示所有专家实时进行中与最近会话（来源通道、Token 消耗、活跃时间），支持直达会话与一键转任务；
-   - 可展开/收起/关闭的右侧实时活动流（Live Feed），带未读角标与边缘展开把手。
-4. **事件驱动语音播报**：
-   - 双引擎自动降级：优先复用 Octop `POST /api/voice/tts`（支持分专家 `voice_id` 声线），未配置或失败时无缝降级浏览器本地 Web Speech API；
-   - 顶栏一键开关解锁浏览器自动播放限制，支持 P0/P1/P2 分级、防风暴时间窗合并与勿扰时段。
+[![Release](https://img.shields.io/github/v/release/ideshun/octop-board?style=flat-square)](https://github.com/ideshun/octop-board/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](./LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Zero-Patch Extension](https://img.shields.io/badge/Octop-octop.extensions-000000?style=flat-square)](https://github.com/TencentCloud/Octop)
 
-## 安装与使用
+English | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
 
-### 1. 安装服务端扩展（使 `/board` 生效）
+</div>
 
-```bash
-uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./plugins/octop-board
+---
+
+## Overview
+
+**Octop Board** is a zero-patch extension and companion agent toolset for **Octop**. It brings a centralized operational control plane to multi-agent workspaces—combining an asynchronous task board, real-time fleet & session telemetry, AI-assisted task decomposition/polishing, and an event-driven voice announcer—without modifying a single file in Octop's core repository.
+
+> **Design Philosophy**: Inspired by agent-first workflow practices across the broader open-source agent ecosystem (such as task-queue orchestration and triage decomposition seen in Hermes Agent, and fleet/session mission control patterns in the OpenClaw ecosystem), Octop Board adapts these ideas natively to Octop's `octop.extensions` architecture, JWT auth layer, `AppRuntime`, and `VoiceManager`.
+
+---
+
+## Key Features
+
+### 1. Zero-Patch Native Integration
+- Registers via Python's standard `octop.extensions` entry point—automatically mounts `/board`, `/api/board/*`, and `/ws/board` ahead of Octop's SPA fallback.
+- **Seamless Auth & Appearance**: Runs on the same origin as Octop Dashboard, reusing `auth_token` JWT authentication, sliding token renewal, per-user isolation, and Octop Design System v3 light/dark themes and brand color palettes.
+- **Self-Contained Persistence**: Stores boards, cards, comments, audit events, and voice preferences in an isolated WAL-mode SQLite database (`~/.octop/board.db`), keeping Octop's control-plane schema untouched.
+
+### 2. Multi-Entry Async Task Board & Triage Decomposition
+- **Two-Row Responsive Board (with Single-Row Option)**: Displays all 7 lifecycle columns at a glance (`Triage`, `Todo`, `Ready`, `In Progress` on the top row; `Review`, `Blocked`, `Done` on the bottom row), each with independent internal scrolling and HTML5 drag-and-drop.
+- **7-Stage Agent Lifecycle**:
+  - `Triage` — Raw goals waiting for scoping; supports one-click or automated **AI Triage Decomposition** into 2–5 linked `Todo` sub-tasks with `depends_on` edges.
+  - `Todo` — Scoped backlog (never auto-dispatched).
+  - `Ready` — Dispatch queue; the background dispatcher respects priority, prerequisite dependencies (`depends_on`), and per-agent WIP limits.
+  - `In Progress` — Live execution with real-time streaming output & tool-call previews.
+  - `Review` — Human-in-the-loop review gate & tool approval checkpoint (opens in read-only review mode by default with one-click unlock, Markdown rendering, direct approval, or instruction-attached re-dispatch).
+  - `Blocked` — Execution errors or agent-reported blockers.
+  - `Done` — Confirmed completion that automatically unlocks dependent downstream cards.
+- **Three Ways to Create Tasks**:
+  1. Directly in the `/board` UI (with **AI Description Polish**, provider-grouped model selector, and Markdown preview).
+  2. From any Octop chat, IM group (QQ/Slack/Feishu/etc.), or cron job via the optional `board_*` agent tool plugin.
+  3. One-click **Promote Session → Task** directly from the live Sessions Monitor.
+- **Full Chat Thread Continuity**: Every dispatched card binds to a standard Octop Dashboard thread (`rebind=False`, preserving your active 1:1 DM), projects complete turn history into Octop's message store, and opens cleanly at `/chat/{agentId}/{threadId}`.
+
+### 3. Fleet Telemetry & Live Agent Sessions Monitor
+- **At-a-Glance Telemetry Strip**: Tracks online/busy agents, in-progress/review/blocked card counts, active sessions, today & 7-day token consumption, per-card token usage, and enabled cron jobs.
+- **Live Agent Fleet Rail**: Displays authenticated agent avatars, live runtime indicators, active session counts, and one-click filtering.
+- **Dedicated Sessions View**: Inspect live (`in-flight`) and recent conversations across all accessible agents, channels, and token budgets; jump straight into any conversation or promote it into a tracked board task.
+- **Collapsible Live Activity Feed**: Real-time audit stream with unread badge, explicit close/collapse controls, and edge reopen handle.
+
+### 4. Event-Driven Voice Announcer
+- **Dual-Engine Playback**: Prioritizes Octop's configured server-side TTS (`POST /api/voice/tts`) with seamless fallback to the browser's Web Speech API (zero external cost).
+- **Per-Agent Voices**: Map individual `agent_id=voice_id` pairs so different agents report in distinct voices.
+- **Smart Anti-Storm Queue**:
+  - **P0 (Urgent)**: Preempts queue with alert chime for HITL approvals, execution failures, and blockers.
+  - **P1 (Milestones)**: Ordered announcements for task completion, review readiness, dispatch, and triage decomposition.
+  - **P2 (Routine)**: Opt-in announcements for manual card creation/moves.
+  - Configurable **coalescing window** merges rapid bursts into concise summaries, plus **quiet hours** and one-click browser audio unlock.
+
+---
+
+## Architecture
+
+```text
+Browser (/board — Same-Origin SPA, zero external CDN)
+  ├── REST: /api/board/*      (Protected by Octop JWT middleware)
+  ├── WS:   /ws/board         (Live cards, stream previews, telemetry, voice events)
+  └── TTS:  /api/voice/tts    (Reuses Octop VoiceManager + Web Speech fallback)
+                     │
+          octop-board (octop.extensions)
+  ┌──────────────────┼──────────────────────┐
+  ▼                  ▼                      ▼
+Task Store &      Telemetry &            Voice Policy
+Dispatcher        Sessions Hub           (P0/P1/P2, Coalescing,
+  │                 │                     Quiet Hours, Per-Agent Voice)
+  ├─ ~/.octop/board.db (WAL SQLite)
+  ├─ Octop AppRuntime (AgentManager, Gateway, ThreadRegistry, CronManager)
+  └─ Companion Harness Tool Plugin (board_list/show/create/comment/block/complete)
 ```
 
-重启 Octop 后访问：`http://127.0.0.1:18088/board`
+---
 
-### 2. （可选）安装专家工具插件
+## Installation
+
+### 1. Install the Server Extension (Required for `/board`)
+
+Install into the same Python virtual environment that runs Octop:
 
 ```bash
-octop plugin install ./plugins/octop-board --force
+# From a GitHub Release wheel (recommended)
+uv pip install --python /path/to/octop/.venv/bin/python --no-deps \
+  https://github.com/ideshun/octop-board/releases/download/v0.1.0/octop_board-0.1.0-py3-none-any.whl
+
+# Or from a local clone (editable mode for development)
+uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-board
 ```
 
-在 Octop「个性化 → 插件」中为需要的专家开启 `octop-board` 工具，即可在对话或 IM 群聊里通过自然语言建卡与更新任务。
+Restart your Octop service, then open **`http://<your-octop-host>:<port>/board`** (e.g. `http://127.0.0.1:18088/board`).
 
-## 环境变量
+### 2. Install the Companion Agent Tool Plugin (Optional)
 
-| 变量 | 说明 | 默认值 |
+Installing the tool plugin exposes `board_*` tools (`board_list`, `board_show`, `board_create`, `board_comment`, `board_block`, `board_complete`) so your Octop agents can read and update the board autonomously from any chat or IM channel.
+
+- **Via Octop Dashboard**: Go to **Admin → Plugins → Install from URL**, and paste the plugin ZIP URL from the [Releases](https://github.com/ideshun/octop-board/releases) page (`octop-board-plugin-v0.1.0.zip`).
+- **Via CLI**:
+  ```bash
+  octop plugin install ./octop-board --force
+  ```
+
+After installation, enable **Octop Board** per agent under **Personalization → Plugins**.
+
+---
+
+## Configuration
+
+| Environment Variable | Description | Default |
 | --- | --- | --- |
-| `OCTOP_BOARD_DB` | 看板 SQLite 文件路径 | `~/.octop/board.db`（自动兼容迁移旧 `kanban.db`） |
-| `OCTOP_BOARD_POLL_SECONDS` | 后台自动派发器轮询间隔（秒） | `3.0` |
+| `OCTOP_BOARD_DB` | Path to the SQLite database file | `~/.octop/board.db` |
+| `OCTOP_BOARD_POLL_SECONDS` | Background dispatcher polling interval (seconds) | `3.0` |
+
+---
+
+## Key API Endpoints
+
+All `/api/board/*` endpoints inherit Octop's JWT authentication automatically.
+
+| Method & Path | Description |
+| --- | --- |
+| `GET /api/board/bootstrap` | Initial payload: boards, cards, available models, telemetry, sessions, and voice settings |
+| `GET/POST/PATCH/DELETE /api/board/boards` | Multi-board management (WIP limit, auto-dispatch, Triage decomposer settings) |
+| `GET/POST/PATCH/DELETE /api/board/cards` | Task card CRUD, drag-and-drop column transitions, and comments |
+| `POST /api/board/cards/{id}/dispatch` | Dispatch or re-dispatch a card to an agent (with optional extra instruction) |
+| `POST /api/board/cards/{id}/complete` | Approve or mark any card (agent or human) as completed with summary note |
+| `POST /api/board/cards/{id}/decompose` | Run AI Triage decomposition into linked `Todo` sub-tasks |
+| `POST /api/board/polish` | AI-polish or draft structured Markdown task descriptions & acceptance criteria |
+| `POST /api/board/sessions/promote` | Convert an existing agent conversation into a tracked board task |
+| `GET/PUT /api/board/voice/settings` | Manage voice engine, speed, priority filters, quiet hours, and per-agent voice mapping |
+| `WS /ws/board?token=<jwt>` | Real-time push channel for board events, live output streams, and voice announcements |
+
+---
+
+## Development & Testing
+
+```bash
+# Lint & format
+ruff check .
+ruff format --check .
+
+# Run unit & router tests (requires Octop in the Python environment)
+pytest -v
+
+# Check frontend ES module syntax
+node --check src/octop_board/web/markdown.js
+node --check src/octop_board/web/voice.js
+node --check src/octop_board/web/app.js
+
+# Build release artifacts (wheel, sdist, and clean plugin ZIP)
+python scripts/pack_plugin.py
+```
+
+---
+
+## License
+
+Released under the [MIT License](./LICENSE).
