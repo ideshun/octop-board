@@ -918,29 +918,29 @@ function renderCardHtml(c, agentsById) {
         <div class="card-quick-actions">
           ${
             c.column === "triage" && !isRunning
-              ? `<button class="btn btn-ghost btn-xs" data-decompose-id="${esc(c.id)}" data-tip="AI 智能拆解：调用专家将此任务拆分为带依赖的子任务卡">🪄 拆解</button>`
+              ? `<button class="btn btn-ghost btn-xs" data-decompose-id="${esc(c.id)}" data-tip="AI 拆解">🪄</button>`
               : ""
           }
           ${
             c.assignee_type === "agent" && !isRunning && c.column !== "done"
-              ? `<button class="btn btn-ghost btn-xs" data-dispatch-id="${esc(c.id)}" data-tip="立即派发给指派专家执行">▶</button>`
+              ? `<button class="btn btn-ghost btn-xs" data-dispatch-id="${esc(c.id)}" data-tip="派发执行">▶</button>`
               : ""
           }
           ${
             !isRunning && c.column !== "done"
-              ? `<button class="btn btn-ghost btn-xs" data-complete-id="${esc(c.id)}" data-tip="直接标记此任务为已完成">✓</button>`
+              ? `<button class="btn btn-ghost btn-xs" data-complete-id="${esc(c.id)}" data-tip="标记完成">✓</button>`
               : ""
           }
           ${
             isRunning && c.run_status !== "decomposing"
-              ? `<button class="btn btn-warn btn-xs" data-cancel-id="${esc(c.id)}" data-tip="中止当前正在执行的专家任务">■</button>`
+              ? `<button class="btn btn-warn btn-xs" data-cancel-id="${esc(c.id)}" data-tip="停止执行">■</button>`
               : ""
           }
           ${
             c.thread_id && c.assignee_id
               ? `<a class="btn btn-ghost btn-xs" href="/chat/${encodeURIComponent(
                   c.assignee_id
-                )}/${encodeURIComponent(c.thread_id)}" target="_blank" rel="noopener" data-tip="打开关联的专家对话线程" data-stop-click="1">↗</a>`
+                )}/${encodeURIComponent(c.thread_id)}" target="_blank" rel="noopener" data-tip="打开会话" data-stop-click="1">↗</a>`
               : ""
           }
         </div>

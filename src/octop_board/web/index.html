@@ -43,8 +43,8 @@
         <div class="control-bar-left">
           <div class="board-switcher">
             <select id="boardSelect" class="select-input" aria-label="选择看板"></select>
-            <button id="btnBoardSettings" class="btn btn-ghost btn-sm" data-tip="配置当前看板的 WIP 并发上限、自动派发与 AI 拆解专家">设置</button>
-            <button id="btnNewBoard" class="btn btn-ghost btn-sm" data-tip="创建一个新的独立任务看板">+ 新建看板</button>
+            <button id="btnBoardSettings" class="btn btn-ghost btn-sm" data-tip="看板设置">设置</button>
+            <button id="btnNewBoard" class="btn btn-ghost btn-sm" data-tip="新建看板">+ 新建看板</button>
           </div>
 
           <span class="bar-divider" aria-hidden="true"></span>
@@ -65,13 +65,13 @@
         </div>
 
         <div class="control-bar-right">
-          <button id="btnLayoutToggle" class="btn btn-ghost btn-sm" data-tip="切换两排总览（4+3列）或单排横向宽屏视图">两排视图</button>
-          <button id="btnVoiceToggle" class="btn btn-voice btn-sm" data-tip="开启或静音实时语音播报（状态会自动持久化保存）">
+          <button id="btnLayoutToggle" class="btn btn-ghost btn-sm" data-tip="切换布局">两排视图</button>
+          <button id="btnVoiceToggle" class="btn btn-voice btn-sm" data-tip="语音播报开关">
             <span id="voiceIcon">🔇</span>
             <span id="voiceLabel">开启播报</span>
           </button>
-          <button id="btnVoiceSettings" class="btn btn-ghost btn-sm" data-tip="配置播报引擎、语速、分专家音色、分级策略与勿扰时段">语音配置</button>
-          <button id="btnToggleFeed" class="btn btn-ghost btn-sm" data-tip="展开/收起右侧实时执行动态（记录派发、拆解、完成与阻塞事件）">
+          <button id="btnVoiceSettings" class="btn btn-ghost btn-sm" data-tip="语音配置">语音配置</button>
+          <button id="btnToggleFeed" class="btn btn-ghost btn-sm" data-tip="执行动态">
             执行动态 <span id="feedUnreadBadge" class="tab-badge hidden">0</span>
           </button>
         </div>
@@ -81,32 +81,32 @@
       <section class="telemetry-strip" id="telemetryStrip" aria-label="实时态势与专家状态">
         <div class="telemetry-row">
           <div class="kpi-inline">
-            <div class="kpi-pill" data-tip="当前可访问的在线专家数 / 正在执行任务或会话的忙碌专家数">
+            <div class="kpi-pill" data-tip="在线 / 忙碌专家数">
               <span class="kpi-k">在线 / 忙碌</span>
               <span class="kpi-v" id="kpiAgents">- / -</span>
             </div>
-            <div class="kpi-pill" data-tip="当前看板中处于「执行中」与「待验收」状态的任务卡数量">
+            <div class="kpi-pill" data-tip="执行中 / 待验收任务数">
               <span class="kpi-k">执行中 / 待验收</span>
               <span class="kpi-v" id="kpiActive">- / -</span>
             </div>
-            <div class="kpi-pill" id="kpiBlockedWrap" data-tip="执行出错或专家上报卡点的阻塞任务数量">
+            <div class="kpi-pill" id="kpiBlockedWrap" data-tip="阻塞任务数">
               <span class="kpi-k">阻塞告警</span>
               <span class="kpi-v" id="kpiBlocked">0</span>
             </div>
-            <div class="kpi-pill" data-tip="当前正在流式运行的活跃会话数 / 最近可见会话总数">
+            <div class="kpi-pill" data-tip="活跃会话 / 最近会话数">
               <span class="kpi-k">活跃会话</span>
               <span class="kpi-v" id="kpiSessions">0</span>
             </div>
-            <div class="kpi-pill" data-tip="当前账号下所有专家今日 / 近 7 天累计消耗的总 Token（统计自 Octop 用量账单）">
+            <div class="kpi-pill" data-tip="今日 / 近 7 天累计消耗 Token">
               <span class="kpi-k">今日 / 7日 Token</span>
               <span class="kpi-v" id="kpiTokens">0 / 0</span>
             </div>
-            <div class="kpi-pill" data-tip="已启用的定时任务数 / 定时任务总数">
+            <div class="kpi-pill" data-tip="已启用 / 全部定时任务">
               <span class="kpi-k">定时任务</span>
               <span class="kpi-v" id="kpiCron">0 / 0</span>
             </div>
           </div>
-          <button id="btnToggleStrip" class="btn btn-ghost btn-xs" data-tip="展开或折叠下方专家实时状态栏">收起专家栏</button>
+          <button id="btnToggleStrip" class="btn btn-ghost btn-xs" data-tip="收起/展开专家栏">收起专家栏</button>
         </div>
 
         <div class="agent-rail" id="agentRail" aria-label="专家实时状态矩阵"></div>
@@ -143,7 +143,7 @@
         </section>
 
         <!-- Edge handle to reopen Live Feed when collapsed -->
-        <button id="btnFeedEdgeOpen" class="feed-edge-handle hidden" data-tip="展开实时执行动态" aria-label="展开实时执行动态">
+        <button id="btnFeedEdgeOpen" class="feed-edge-handle hidden" data-tip="展开执行动态" aria-label="展开执行动态">
           <span>执行动态</span>
         </button>
 
@@ -155,8 +155,8 @@
               <span id="feedCountLabel" class="muted">0</span>
             </div>
             <div class="feed-header-actions">
-              <button id="btnRefreshAll" class="btn btn-ghost btn-xs" data-tip="刷新全部数据">刷新</button>
-              <button id="btnCloseFeed" class="icon-btn" data-tip="收起执行动态" aria-label="收起执行动态">✕</button>
+              <button id="btnRefreshAll" class="btn btn-ghost btn-xs" data-tip="刷新">刷新</button>
+              <button id="btnCloseFeed" class="icon-btn" data-tip="收起" aria-label="收起">✕</button>
             </div>
           </div>
           <div id="feedList" class="feed-list"></div>
