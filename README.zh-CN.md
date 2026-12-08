@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="./icon.png" width="84" height="84" alt="Octop Board Icon" />
+
 # Octop Board
 
 **面向 [Octop](https://github.com/TencentCloud/Octop) 的多专家控制总台、实时会话监控、异步任务看板与语音播报扩展**
@@ -26,9 +28,10 @@
 ## 核心特性
 
 ### 1. 零侵入原生融合
-- **标准扩展接入**：通过 Python `octop.extensions` 入口点自动挂载 `/board`、`/api/board/*` 与 `/ws/board`，无需 patch 或维护 Octop 主仓分支。
-- **鉴权与视觉一致**：与 Octop 主站同源运行，自动复用登录态 JWT 与滑动续期，并同步 Octop Design System v3 的深浅色模式及品牌色板。
-- **独立持久化存储**：使用独立 WAL 模式 SQLite 数据库（`~/.octop/board.db`），不改动 Octop 控制面数据库表结构，升级零冲突。
+- **标准扩展接入**：通过 Python `octop.extensions` 入口点自动挂载 `/board`、`/api/board/*` 与 `/ws/board`，无需修改或维护 Octop 主仓代码。
+- **侧边栏集成与右侧容器内嵌**：提供 `nav_items(server, user)` 钩子与多语言标题（中文「看板」、英文「Board」、日文「ボード」等），点击侧边栏直接在 Dashboard 右侧容器无缝展示（`/ext/board`，配套通用机制见 [TencentCloud/Octop#3383](https://github.com/TencentCloud/Octop/pull/3383)；任意版本 Octop 均可直接访问 `/board` 使用）。
+- **鉴权与视觉一致**：与 Octop 主站同源运行，自动复用登录态 JWT 与滑动续期，并对齐 Octop Design System v3 与 `PageShell` 排版，实时同步深浅色模式、品牌色板与界面语言。
+- **独立持久化存储**：使用独立 WAL 模式 SQLite 数据库（`~/.octop/board.db`）和独立配置文件（`~/.octop/board.config.json`），不改动 Octop 控制面数据库表结构，升级零冲突。
 
 ### 2. 多入口异步任务看板与智能梳理（Triage）
 - **两排总览布局（支持单排切换）**：默认上排 4 列（`待梳理`、`待办`、`就绪`、`执行中`）、下排 3 列（`待验收`、`已阻塞`、`已完成`），每列独立滚动条并支持 HTML5 拖拽流转。
@@ -94,12 +97,16 @@ uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-boa
 
 ---
 
-## 环境变量配置
+## 配置说明
 
-| 变量名 | 说明 | 默认值 |
-| --- | --- | --- |
-| `OCTOP_BOARD_DB` | 看板 SQLite 数据库文件路径 | `~/.octop/board.db` |
-| `OCTOP_BOARD_POLL_SECONDS` | 后台调度器轮询间隔（秒） | `3.0` |
+安装配套插件后，可直接在 **系统管理 → 插件管理 → 看板 → 设置** 中可视化配置（持久化至 `~/.octop/board.config.json`），也支持通过环境变量覆盖（**优先级：环境变量 > 配置文件 > 默认值**）：
+
+| 配置项 / 环境变量 | 说明 | 默认值 | 生效方式 |
+| --- | --- | --- | --- |
+| 侧边栏入口（`nav_enabled` / `nav_label_zh` / `nav_label_en` / `nav_group` / `nav_icon`） | 开关侧边栏入口、自定义中英文名称、分组（`top`/`control`/`settings`/`admin`）与图标 | 开启、「看板」/ `Board`、`top` | 即时生效 |
+| 页面挂载路径（`nav_path`） | 自定义看板访问路径（禁止 `/api`、`/ws`、`/chat`、`/admin` 等系统保留前缀） | `/board` | 需重启 Octop |
+| `OCTOP_BOARD_DB`（`db_path`） | 看板 SQLite 数据库文件路径 | `~/.octop/board.db` | 需重启 Octop |
+| `OCTOP_BOARD_POLL_SECONDS`（`poll_seconds`） | 后台调度器轮询间隔（秒，`0.5`–`60`） | `3.0` | 即时热更新 |
 
 ---
 
@@ -117,6 +124,7 @@ pytest -v
 node --check src/octop_board/web/markdown.js
 node --check src/octop_board/web/voice.js
 node --check src/octop_board/web/app.js
+node --check ui/dist/settings.js
 
 # 构建发布产物（wheel / sdist / 纯净插件 ZIP）
 python scripts/pack_plugin.py

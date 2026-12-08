@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="./icon.png" width="84" height="84" alt="Octop Board Icon" />
+
 # Octop Board
 
 **[Octop](https://github.com/TencentCloud/Octop) 向けマルチエージェント統合コントロールパネル・セッション監視・非同期タスクボード・音声アナウンス拡張機能**
@@ -25,7 +27,7 @@
 
 ## 主な機能
 
-- **本体無改変のネイティブ統合**：Python エントリーポイント `octop.extensions` により `/board`・`/api/board/*`・`/ws/board` を自動マウント。Octop の JWT 認証およびデザインシステム（ライト/ダーク・ブランドカラー）をシームレスに継承し、専用 SQLite（`~/.octop/board.db`）で独立永続化します。
+- **本体無改変のネイティブ統合**：Python エントリーポイント `octop.extensions` により `/board`・`/api/board/*`・`/ws/board` を自動マウントし、`nav_items(server, user)` によるサイドバー登録およびダッシュボード右ペイン埋め込み表示（`/ext/board`、[TencentCloud/Octop#3383](https://github.com/TencentCloud/Octop/pull/3383)）に対応。Octop の JWT 認証およびデザインシステム（ライト/ダーク・ブランドカラー・言語）をシームレスに継承し、専用 SQLite（`~/.octop/board.db`）と設定ファイル（`~/.octop/board.config.json`）で独立永続化します。
 - **7 カラム非同期タスクボード＆AI トリアージ分解**：
   - 視認性の高い **2 段グリッド表示**（上段：`Triage / Todo / Ready / In Progress`、下段：`Review / Blocked / Done`、各列独立スクロール・単段切替・ドラッグ＆ドロップ対応）。
   - `Triage` カラムの大きな目標を AI が依存関係付きの子タスクへ自動分解。
@@ -63,12 +65,16 @@ Octop を再起動後、ログイン済みブラウザから **`http://<Octopホ
 
 ---
 
-## 環境変数
+## 設定と環境変数
 
-| 変数名 | 説明 | デフォルト |
-| --- | --- | --- |
-| `OCTOP_BOARD_DB` | SQLite データベースファイルの保存先 | `~/.octop/board.db` |
-| `OCTOP_BOARD_POLL_SECONDS` | バックグラウンドディスパッチャーのポーリング間隔（秒） | `3.0` |
+**管理 → プラグイン → ボード → 設定** から GUI で設定できます（`~/.octop/board.config.json` に保存。優先順位：**環境変数 > 設定ファイル > デフォルト**）：
+
+| 設定項目 / 環境変数 | 説明 | デフォルト | 反映 |
+| --- | --- | --- | --- |
+| サイドバー表示（`nav_enabled` / `nav_label_*` / `nav_group` / `nav_icon`） | サイドバー表示切替・多言語タイトル・グループ・アイコン設定 | 有効 / `ボード` / `top` | 即時反映 |
+| ページパス（`nav_path`） | ボードの URL パス（`/api`・`/ws`・`/chat`・`/admin` 等の予約パス不可） | `/board` | 再起動が必要 |
+| `OCTOP_BOARD_DB`（`db_path`） | SQLite データベースファイルの保存先 | `~/.octop/board.db` | 再起動が必要 |
+| `OCTOP_BOARD_POLL_SECONDS`（`poll_seconds`） | バックグラウンドディスパッチャーのポーリング間隔（秒） | `3.0` | 即時ホットリロード |
 
 ---
 

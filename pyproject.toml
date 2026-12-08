@@ -5,11 +5,37 @@ build-backend = "hatchling.build"
 [project]
 name = "octop-board"
 version = "0.2.0"
-description = "Mission Control, Agent Session Monitoring, Async Task Board & Voice Announcer extension for Octop."
+description = "Zero-patch Mission Control, Agent Session Monitor, Async Task Board & Voice Announcer extension for Octop."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
+authors = [{ name = "ideshun" }]
+keywords = [
+  "octop",
+  "octop-extension",
+  "octop-plugin",
+  "ai-agent",
+  "multi-agent",
+  "kanban",
+  "mission-control",
+  "voice-announcer",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Software Development :: Libraries :: Application Frameworks",
+]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/ideshun/octop-board"
+Repository = "https://github.com/ideshun/octop-board"
+Issues = "https://github.com/ideshun/octop-board/issues"
+Releases = "https://github.com/ideshun/octop-board/releases"
 
 [project.entry-points."octop.extensions"]
 board = "octop_board.extension:extension"

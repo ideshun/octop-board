@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="./icon.png" width="84" height="84" alt="Octop Board Icon" />
+
 # Octop Board
 
 **Mission Control, Agent Session Monitoring, Async Task Orchestration & Voice Announcements for [Octop](https://github.com/TencentCloud/Octop)**
@@ -26,9 +28,10 @@ English | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
 ## Key Features
 
 ### 1. Zero-Patch Native Integration
-- Registers via Python's standard `octop.extensions` entry point—automatically mounts `/board`, `/api/board/*`, and `/ws/board` ahead of Octop's SPA fallback.
-- **Seamless Auth & Appearance**: Runs on the same origin as Octop Dashboard, reusing `auth_token` JWT authentication, sliding token renewal, per-user isolation, and Octop Design System v3 light/dark themes and brand color palettes.
-- **Self-Contained Persistence**: Stores boards, cards, comments, audit events, and voice preferences in an isolated WAL-mode SQLite database (`~/.octop/board.db`), keeping Octop's control-plane schema untouched.
+- **Standard Server Extension**: Registers via Python's `octop.extensions` entry point—automatically mounts `/board`, `/api/board/*`, and `/ws/board` ahead of Octop's SPA fallback, with zero patches to Octop's core repository.
+- **Native Sidebar & Embedded Dashboard View**: Implements `nav_items(server, user)` with multilingual titles (`Board` / `看板` / `ボード` / …) to render seamlessly inside Octop Dashboard's right content pane (`/ext/board`, requires generic sidebar support in [TencentCloud/Octop#3383](https://github.com/TencentCloud/Octop/pull/3383); direct `/board` access works on any Octop version).
+- **Seamless Auth & Appearance**: Runs on the same origin as Octop Dashboard, reusing JWT authentication, sliding token renewal, per-user isolation, and Octop Design System v3 `PageShell` layout, light/dark themes, brand color palettes, and UI locale.
+- **Self-Contained Persistence**: Stores boards, cards, comments, audit events, and voice preferences in an isolated WAL-mode SQLite database (`~/.octop/board.db`) and config in `~/.octop/board.config.json`, keeping Octop's control-plane schema untouched.
 
 ### 2. Multi-Entry Async Task Board & Triage Decomposition
 - **Two-Row Responsive Board (with Single-Row Option)**: Displays all 7 lifecycle columns at a glance (`Triage`, `Todo`, `Ready`, `In Progress` on the top row; `Review`, `Blocked`, `Done` on the bottom row), each with independent internal scrolling and HTML5 drag-and-drop.
@@ -117,10 +120,14 @@ After installation, enable **Octop Board** per agent under **Personalization →
 
 ## Configuration
 
-| Environment Variable | Description | Default |
-| --- | --- | --- |
-| `OCTOP_BOARD_DB` | Path to the SQLite database file | `~/.octop/board.db` |
-| `OCTOP_BOARD_POLL_SECONDS` | Background dispatcher polling interval (seconds) | `3.0` |
+Settings can be managed visually under **Admin → Plugins → Board → Settings** (persisted to `~/.octop/board.config.json`) or overridden via environment variables (**precedence: environment variable > config file > default**):
+
+| Setting / Env Var | Description | Default | Hot Reload |
+| --- | --- | --- | --- |
+| Sidebar entry (`nav_enabled`, `nav_label_zh`, `nav_label_en`, `nav_group`, `nav_icon`) | Show/hide sidebar shortcut, localized labels, sidebar section (`top`/`control`/`settings`/`admin`), and icon | Enabled, `Board` / `看板`, `top` | Instant |
+| Page mount path (`nav_path`) | Custom URL path for the Board SPA (reserved prefixes like `/api`, `/ws`, `/chat`, `/admin` are disallowed) | `/board` | Restart required |
+| `OCTOP_BOARD_DB` (`db_path`) | Path to the SQLite database file | `~/.octop/board.db` | Restart required |
+| `OCTOP_BOARD_POLL_SECONDS` (`poll_seconds`) | Background dispatcher polling interval (seconds, `0.5`–`60`) | `3.0` | Instant |
 
 ---
 
@@ -157,6 +164,7 @@ pytest -v
 node --check src/octop_board/web/markdown.js
 node --check src/octop_board/web/voice.js
 node --check src/octop_board/web/app.js
+node --check ui/dist/settings.js
 
 # Build release artifacts (wheel, sdist, and clean plugin ZIP)
 python scripts/pack_plugin.py
