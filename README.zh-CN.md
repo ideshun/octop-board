@@ -132,6 +132,15 @@ python scripts/pack_plugin.py
 
 ---
 
+## 交流与联系
+
+QQ 群：
+
+- **Harness 交流**：`1032295728`
+- **Octop 交流 & 反馈**：`967323892`
+
+---
+
 ## 开源协议
 
 本项目基于 [MIT License](./LICENSE) 开源。

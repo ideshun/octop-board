@@ -172,6 +172,15 @@ python scripts/pack_plugin.py
 
 ---
 
+## Community & Contact
+
+QQ Groups:
+
+- **Harness Discussion**: `1032295728`
+- **Octop Discussion & Feedback**: `967323892`
+
+---
+
 ## License
 
 Released under the [MIT License](./LICENSE).
