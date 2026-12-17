@@ -23,6 +23,10 @@ English | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
 
 > **Design Philosophy**: Inspired by agent-first workflow practices across the broader open-source agent ecosystem (such as task-queue orchestration and triage decomposition seen in Hermes Agent, and fleet/session mission control patterns in the OpenClaw ecosystem), Octop Board adapts these ideas natively to Octop's `octop.extensions` architecture, JWT auth layer, `AppRuntime`, and `VoiceManager`.
 
+### Preview
+
+![Octop Board Plugin App Preview](./docs/screenshots/octop-board-plugin-app.png)
+
 ---
 
 ## Key Features

@@ -23,6 +23,10 @@
 
 > **设计理念**：项目参考并借鉴了开源 Agent 生态中的成熟多智能体协作实践（包括 Hermes Agent 的任务队列与 Triage 自动拆解机制，以及 OpenClaw 生态的多 Agent 舰队态势与会话总控台思路），并围绕 Octop 原生的 `octop.extensions` 架构、JWT 鉴权体系、`AppRuntime` 与 `VoiceManager` 进行了深度原生集成。
 
+### 界面预览
+
+![Octop Board 插件应用界面预览](./docs/screenshots/octop-board-plugin-app.png)
+
 ---
 
 ## 核心特性

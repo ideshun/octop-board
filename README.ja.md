@@ -23,6 +23,10 @@
 
 > **設計思想**：Hermes Agent のタスクキュー・自動トリアージ分解や、OpenClaw エコシステムのマルチエージェント運用ダッシュボードといった先進的な設計知見を参考にしつつ、Octop 標準の `octop.extensions`、JWT 認証、`AppRuntime`、`VoiceManager` にネイティブ適合させました。
 
+### プレビュー
+
+![Octop Board プラグインアプリ プレビュー](./docs/screenshots/octop-board-plugin-app.png)
+
 ---
 
 ## 主な機能
