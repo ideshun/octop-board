@@ -1,5 +1,18 @@
-import { renderMarkdown } from "/board/static/markdown.js";
-import { VoiceAnnouncer } from "/board/static/voice.js";
+import { renderMarkdown } from "./markdown.js";
+import { VoiceAnnouncer } from "./voice.js";
+import {
+  HAS_LOCAL_STORAGE,
+  IS_EMBEDDED,
+  IS_PLUGIN_APP_SANDBOX,
+  apiFetch as bridgeApiFetch,
+  fetchAssetDataUrl,
+  getAuthToken,
+  navigateHost,
+  notifyHostReady,
+  onHostContext,
+  safeStorage,
+  synthesizeTtsAudioUrl,
+} from "./bridge.js";
 
 const ROW_TOP_COLUMNS = [
   { key: "triage", label: "待梳理" },
@@ -44,16 +57,20 @@ const state = {
   voiceSettings: null,
   livePreviews: {},
   view: "kanban",
-  layoutMode: localStorage.getItem("octop_board_layout") || "two-row",
-  feedOpen: localStorage.getItem("octop_board_feed_open") === "1",
+  layoutMode: safeStorage.getItem("octop_board_layout") || "two-row",
+  feedOpen: safeStorage.getItem("octop_board_feed_open") === "1",
   feedUnread: 0,
-  agentsStripCollapsed: localStorage.getItem("octop_board_strip_collapsed") === "1",
+  agentsStripCollapsed: safeStorage.getItem("octop_board_strip_collapsed") === "1",
   onlyActiveSessions: false,
   filterQuery: "",
   filterAgent: "",
   filterPriority: "",
   ws: null,
   wsReconnectTimer: null,
+  wsConsecutiveFailures: 0,
+  syncPollTimer: null,
+  syncSeq: 0,
+  syncInFlight: false,
   draggingCardId: null,
   activeDetailCardId: null,
   activeDetailComments: [],
@@ -64,56 +81,40 @@ const state = {
 };
 
 // ---------------------------------------------------------------------------
-// Auth & HTTP helpers (shares Octop dashboard JWT in same-origin storage)
+// Auth, API & UI Preference Sync helpers (Dual-mode: Plugin App iframe & standalone)
 // ---------------------------------------------------------------------------
-
-function getAuthToken() {
-  return localStorage.getItem("auth_token") || sessionStorage.getItem("auth_token") || "";
-}
-
-function saveRenewedToken(token) {
-  if (!token) return;
-  if (localStorage.getItem("auth_token") != null) {
-    localStorage.setItem("auth_token", token);
-  } else {
-    sessionStorage.setItem("auth_token", token);
-  }
-}
 
 async function apiFetch(path, options = {}) {
-  const token = getAuthToken();
-  const headers = {
-    ...(options.body ? { "Content-Type": "application/json" } : {}),
-    ...(options.headers || {}),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-  const res = await fetch(path, { ...options, headers });
-  const renewed = res.headers.get("X-Octop-Access-Token");
-  if (renewed) saveRenewedToken(renewed);
+  try {
+    return await bridgeApiFetch(path, options);
+  } catch (err) {
+    if (err?.status === 401 && !IS_PLUGIN_APP_SANDBOX) {
+      document.getElementById("authOverlay")?.classList.remove("hidden");
+    }
+    throw err;
+  }
+}
 
-  if (res.status === 401) {
-    document.getElementById("authOverlay").classList.remove("hidden");
-    throw new Error("未登录或会话已过期");
-  }
-  if (!res.ok) {
-    let detail = `HTTP ${res.status}`;
-    try {
-      const errBody = await res.json();
-      detail = errBody.detail || errBody.message || detail;
-    } catch { /* ignore */ }
-    throw new Error(detail);
-  }
-  return res.json();
+function persistUiPrefs(patch) {
+  void apiFetch("/api/board/ui-prefs", {
+    method: "PUT",
+    body: JSON.stringify(patch),
+  }).catch(() => {
+    /* best-effort persistence */
+  });
 }
 
 // ---------------------------------------------------------------------------
-// Authenticated Avatar Loader (fixes broken <img src="/api/agents/.../avatar">)
+// Authenticated Avatar Loader (supports standalone Bearer & sandbox dataUrl proxy)
 // ---------------------------------------------------------------------------
 
-const authAvatarCache = new Map(); // url -> objectUrl | "FAILED" | Promise
+const authAvatarCache = new Map(); // url -> objectUrl | dataUrl | "FAILED" | Promise
 
 function needsAuthAvatarFetch(url) {
-  return typeof url === "string" && url.startsWith("/api/");
+  if (typeof url !== "string") return false;
+  if (url.startsWith("/api/")) return true;
+  if (IS_PLUGIN_APP_SANDBOX && url.startsWith("/experts/avatars/")) return true;
+  return false;
 }
 
 async function resolveAuthAvatar(url) {
@@ -127,22 +128,13 @@ async function resolveAuthAvatar(url) {
   }
   const promise = (async () => {
     try {
-      const token = getAuthToken();
-      const res = await fetch(url, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) {
+      const resolvedUrl = await fetchAssetDataUrl(url);
+      if (!resolvedUrl) {
         authAvatarCache.set(url, "FAILED");
         return null;
       }
-      const blob = await res.blob();
-      if (!blob || blob.size === 0) {
-        authAvatarCache.set(url, "FAILED");
-        return null;
-      }
-      const objUrl = URL.createObjectURL(blob);
-      authAvatarCache.set(url, objUrl);
-      return objUrl;
+      authAvatarCache.set(url, resolvedUrl);
+      return resolvedUrl;
     } catch {
       authAvatarCache.set(url, "FAILED");
       return null;
@@ -189,10 +181,6 @@ function renderAvatarHtml(agent, fallbackName = "A") {
   }
   return `<span class="agent-avatar">${fallback}</span>`;
 }
-
-const IS_EMBEDDED =
-  new URLSearchParams(window.location.search).get("embed") === "1" ||
-  window.self !== window.top;
 
 if (IS_EMBEDDED) {
   document.documentElement.classList.add("is-embedded");
@@ -251,9 +239,9 @@ const LOCALE_TITLES = {
 };
 
 function applyLocaleHeader(rawLocale) {
-  const storedOctopLocale = localStorage.getItem("octop:ui-locale");
+  const storedOctopLocale = safeStorage.getItem("octop:ui-locale");
   const base = String(
-    rawLocale || storedOctopLocale || localStorage.getItem("i18nextLng") || "zh",
+    rawLocale || storedOctopLocale || safeStorage.getItem("i18nextLng") || "zh",
   )
     .toLowerCase()
     .split(/[-_]/)[0];
@@ -299,22 +287,19 @@ function applyHostContext(ctx) {
   }
 }
 
-window.addEventListener("message", (event) => {
-  if (event.origin !== window.location.origin) return;
-  const data = event.data;
-  if (data && typeof data === "object" && data.type === "octop:host-context") {
-    applyHostContext(data);
-  }
-});
+onHostContext((ctx) => applyHostContext(ctx));
 
 // ---------------------------------------------------------------------------
 // Theme & Brand Palette sync with Octop Dashboard
 // ---------------------------------------------------------------------------
 
 function readOctopAppearance(userId) {
+  if (!HAS_LOCAL_STORAGE) {
+    return { preference: "system", palette: "rose", customColor: "" };
+  }
   const keys = typeof userId === "number" ? [`theme:user:${userId}`, "theme"] : ["theme"];
   for (const key of keys) {
-    const raw = localStorage.getItem(key);
+    const raw = safeStorage.getItem(key);
     if (!raw) continue;
     if (raw === "light" || raw === "dark" || raw === "system") {
       return { preference: raw, palette: "rose", customColor: "" };
@@ -334,7 +319,10 @@ function readOctopAppearance(userId) {
 }
 
 function applyOctopAppearance(userId = null) {
-  const override = localStorage.getItem("octop_board_theme_override");
+  if (IS_PLUGIN_APP_SANDBOX && document.documentElement.getAttribute("data-theme")) {
+    return;
+  }
+  const override = safeStorage.getItem("octop_board_theme_override");
   const appearance = readOctopAppearance(userId);
   const pref = override || appearance.preference;
   const mode =
@@ -364,7 +352,7 @@ function applyOctopAppearance(userId = null) {
 function toggleTheme() {
   const cur = document.documentElement.getAttribute("data-theme") || "light";
   const next = cur === "dark" ? "light" : "dark";
-  localStorage.setItem("octop_board_theme_override", next);
+  safeStorage.setItem("octop_board_theme_override", next);
   applyOctopAppearance(state.user?.id ?? null);
 }
 
@@ -425,6 +413,7 @@ function agentMap() {
 
 const announcer = new VoiceAnnouncer({
   getToken: getAuthToken,
+  synthesizeTts: synthesizeTtsAudioUrl,
   onStateChange: ({ muted, speaking, currentText }) => {
     const btn = document.getElementById("btnVoiceToggle");
     const icon = document.getElementById("voiceIcon");
@@ -438,8 +427,10 @@ const announcer = new VoiceAnnouncer({
 
     if (speaking && currentText) {
       txt.textContent = currentText;
+      txt.title = currentText;
       banner.classList.remove("hidden");
     } else {
+      txt.title = "";
       banner.classList.add("hidden");
     }
   },
@@ -452,12 +443,18 @@ const announcer = new VoiceAnnouncer({
 
 const VOICE_ENABLED_STORAGE_KEY = "octop_board_voice_enabled";
 
-function restorePersistedVoiceState() {
-  const stored = localStorage.getItem(VOICE_ENABLED_STORAGE_KEY);
+function restorePersistedVoiceState(uiPrefs = null) {
+  const stored = safeStorage.getItem(VOICE_ENABLED_STORAGE_KEY);
+  const prefEnabled =
+    stored !== null
+      ? stored === "1"
+      : uiPrefs && typeof uiPrefs.voice_enabled === "boolean"
+      ? uiPrefs.voice_enabled
+      : false;
   const dbEnabled = state.voiceSettings?.enabled;
-  if (stored === "1" && dbEnabled !== false) {
+  if (prefEnabled && dbEnabled !== false) {
     if (announcer.muted) announcer.enablePersisted();
-  } else if (stored === "0" || dbEnabled === false) {
+  } else if (stored === "0" || dbEnabled === false || !prefEnabled) {
     if (!announcer.muted) announcer.mute();
   }
 }
@@ -524,8 +521,9 @@ function initFloatingTooltips() {
 async function loadBootstrap(boardId = state.activeBoardId) {
   const qs = boardId ? `?board_id=${encodeURIComponent(boardId)}` : "";
   const data = await apiFetch(`/api/board/bootstrap${qs}`);
+  document.getElementById("backendMissingOverlay")?.classList.add("hidden");
   state.user = data.user || null;
-  if (state.user?.id != null) {
+  if (state.user?.id != null && !IS_PLUGIN_APP_SANDBOX) {
     applyOctopAppearance(state.user.id);
   }
   state.boards = data.boards || [];
@@ -534,7 +532,25 @@ async function loadBootstrap(boardId = state.activeBoardId) {
   state.models = data.models || [];
   state.telemetry = data.telemetry || null;
   state.voiceSettings = data.voice_settings || null;
-  restorePersistedVoiceState();
+  if (typeof data.sync_seq === "number" && data.sync_seq > state.syncSeq) {
+    state.syncSeq = data.sync_seq;
+  }
+  const uiPrefs = data.ui_prefs || null;
+  if (uiPrefs && !HAS_LOCAL_STORAGE) {
+    if (uiPrefs.layout_mode === "two-row" || uiPrefs.layout_mode === "single-row") {
+      state.layoutMode = uiPrefs.layout_mode;
+      syncLayoutUI();
+    }
+    if (typeof uiPrefs.feed_open === "boolean") {
+      state.feedOpen = uiPrefs.feed_open;
+      syncFeedPanelUI();
+    }
+    if (typeof uiPrefs.strip_collapsed === "boolean") {
+      state.agentsStripCollapsed = uiPrefs.strip_collapsed;
+      syncStripUI();
+    }
+  }
+  restorePersistedVoiceState(uiPrefs);
   renderAll();
 }
 
@@ -550,42 +566,144 @@ async function refreshTelemetry() {
   } catch { /* ignore background refresh errors */ }
 }
 
-function connectWs() {
-  const token = getAuthToken();
+function stopSyncPolling() {
+  if (state.syncPollTimer) {
+    window.clearInterval(state.syncPollTimer);
+    state.syncPollTimer = null;
+  }
+}
+
+async function pollIncrementalSync() {
+  if (state.syncInFlight) return;
+  state.syncInFlight = true;
+  try {
+    const qs = new URLSearchParams({ since: String(state.syncSeq || 0) });
+    if (state.activeBoardId) qs.set("board_id", state.activeBoardId);
+    const res = await apiFetch(`/api/board/sync?${qs.toString()}`);
+    if (typeof res?.seq === "number" && res.seq > state.syncSeq) {
+      state.syncSeq = res.seq;
+    }
+    for (const frame of res?.frames || []) {
+      handleWsMessage(frame);
+    }
+    const badge = document.getElementById("wsBadge");
+    const text = document.getElementById("wsBadgeText");
+    if (badge && text && (!state.ws || state.ws.readyState !== WebSocket.OPEN)) {
+      badge.className = "ws-pill ws-online";
+      text.textContent = "轮询同步";
+    }
+  } catch {
+    /* keep polling */
+  } finally {
+    state.syncInFlight = false;
+  }
+}
+
+function startSyncPolling() {
+  if (state.syncPollTimer) return;
   const badge = document.getElementById("wsBadge");
   const text = document.getElementById("wsBadgeText");
-  if (!token) {
+  if (badge && text) {
+    badge.className = "ws-pill ws-online";
+    text.textContent = "轮询同步";
+  }
+  void pollIncrementalSync();
+  state.syncPollTimer = window.setInterval(() => void pollIncrementalSync(), 2500);
+}
+
+async function resolveWsUrl() {
+  if (IS_PLUGIN_APP_SANDBOX) {
+    const res = await apiFetch("/api/board/ws-ticket", { method: "POST" });
+    return res?.ws_url || "";
+  }
+  const token = getAuthToken();
+  if (!token) return "";
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${location.host}/ws/board?token=${encodeURIComponent(token)}`;
+}
+
+async function connectWs() {
+  const badge = document.getElementById("wsBadge");
+  const text = document.getElementById("wsBadgeText");
+  if (!IS_PLUGIN_APP_SANDBOX && !getAuthToken()) {
     badge.className = "ws-pill ws-offline";
     text.textContent = "未登录";
     return;
   }
   if (state.ws) {
     try { state.ws.close(); } catch { /* ignore */ }
+    state.ws = null;
   }
-  const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  const url = `${proto}//${location.host}/ws/board?token=${encodeURIComponent(token)}`;
-  badge.className = "ws-pill ws-connecting";
-  text.textContent = "连接中";
+  if (!state.syncPollTimer) {
+    badge.className = "ws-pill ws-connecting";
+    text.textContent = "连接中";
+  }
 
-  const ws = new WebSocket(url);
+  let url = "";
+  try {
+    url = await resolveWsUrl();
+  } catch {
+    state.wsConsecutiveFailures += 1;
+    startSyncPolling();
+    clearTimeout(state.wsReconnectTimer);
+    state.wsReconnectTimer = window.setTimeout(() => void connectWs(), 30000);
+    return;
+  }
+  if (!url) {
+    startSyncPolling();
+    return;
+  }
+
+  let opened = false;
+  let ws;
+  try {
+    ws = new WebSocket(url);
+  } catch {
+    state.wsConsecutiveFailures += 1;
+    startSyncPolling();
+    clearTimeout(state.wsReconnectTimer);
+    state.wsReconnectTimer = window.setTimeout(() => void connectWs(), 30000);
+    return;
+  }
   state.ws = ws;
 
   ws.onopen = () => {
+    opened = true;
+    state.wsConsecutiveFailures = 0;
+    stopSyncPolling();
     badge.className = "ws-pill ws-online";
     text.textContent = "在线";
+    // Catch up any frames missed while reconnecting.
+    void pollIncrementalSync();
   };
 
   ws.onmessage = (ev) => {
     try {
-      handleWsMessage(JSON.parse(ev.data));
+      const msg = JSON.parse(ev.data);
+      if (typeof msg?.seq === "number") {
+        if (msg.seq <= state.syncSeq && msg.type !== "connected") return;
+        state.syncSeq = Math.max(state.syncSeq, msg.seq);
+      }
+      handleWsMessage(msg);
     } catch { /* ignore */ }
   };
 
   ws.onclose = () => {
-    badge.className = "ws-pill ws-offline";
-    text.textContent = "已断开";
+    if (state.ws !== ws) return;
+    state.ws = null;
+    if (!opened) {
+      state.wsConsecutiveFailures += 1;
+    }
+    // Seamless fallback to incremental sync polling when WS cannot connect or drops.
+    if (IS_PLUGIN_APP_SANDBOX || state.wsConsecutiveFailures >= 2) {
+      startSyncPolling();
+    } else {
+      badge.className = "ws-pill ws-offline";
+      text.textContent = "已断开";
+    }
+    const retryMs = state.wsConsecutiveFailures >= 2 ? 30000 : 3500;
     clearTimeout(state.wsReconnectTimer);
-    state.wsReconnectTimer = window.setTimeout(() => connectWs(), 3500);
+    state.wsReconnectTimer = window.setTimeout(() => void connectWs(), retryMs);
   };
 }
 
@@ -696,7 +814,8 @@ function syncFeedPanelUI() {
 
 function setFeedOpen(open) {
   state.feedOpen = Boolean(open);
-  localStorage.setItem("octop_board_feed_open", state.feedOpen ? "1" : "0");
+  safeStorage.setItem("octop_board_feed_open", state.feedOpen ? "1" : "0");
+  persistUiPrefs({ feed_open: state.feedOpen });
   syncFeedPanelUI();
 }
 
@@ -1529,16 +1648,13 @@ function bindStaticEvents() {
       const href = link.getAttribute("href") || "";
       if (href.startsWith("/chat/") || href === "/chat") {
         event.preventDefault();
-        window.parent.postMessage(
-          { type: "octop:navigate", path: href },
-          window.location.origin,
-        );
+        navigateHost(href);
       }
     });
   }
   applyLocaleHeader();
   initFloatingTooltips();
-  if (localStorage.getItem(VOICE_ENABLED_STORAGE_KEY) === "1") {
+  if (safeStorage.getItem(VOICE_ENABLED_STORAGE_KEY) === "1") {
     announcer.enablePersisted();
   }
 
@@ -1548,13 +1664,15 @@ function bindStaticEvents() {
 
   document.getElementById("btnLayoutToggle").addEventListener("click", () => {
     state.layoutMode = state.layoutMode === "two-row" ? "single-row" : "two-row";
-    localStorage.setItem("octop_board_layout", state.layoutMode);
+    safeStorage.setItem("octop_board_layout", state.layoutMode);
+    persistUiPrefs({ layout_mode: state.layoutMode });
     syncLayoutUI();
   });
 
   document.getElementById("btnToggleStrip").addEventListener("click", () => {
     state.agentsStripCollapsed = !state.agentsStripCollapsed;
-    localStorage.setItem("octop_board_strip_collapsed", state.agentsStripCollapsed ? "1" : "0");
+    safeStorage.setItem("octop_board_strip_collapsed", state.agentsStripCollapsed ? "1" : "0");
+    persistUiPrefs({ strip_collapsed: state.agentsStripCollapsed });
     syncStripUI();
   });
 
@@ -1609,7 +1727,8 @@ function bindStaticEvents() {
 
   document.getElementById("btnVoiceToggle").addEventListener("click", async () => {
     const active = announcer.toggle();
-    localStorage.setItem(VOICE_ENABLED_STORAGE_KEY, active ? "1" : "0");
+    safeStorage.setItem(VOICE_ENABLED_STORAGE_KEY, active ? "1" : "0");
+    persistUiPrefs({ voice_enabled: active });
     showToast(active ? "语音播报已开启（状态已保存）" : "语音播报已静音（状态已保存）", "info");
     try {
       const payload = { ...(state.voiceSettings || {}), enabled: active };
@@ -1618,7 +1737,7 @@ function bindStaticEvents() {
         body: JSON.stringify(payload),
       });
     } catch {
-      /* localStorage already persisted locally */
+      /* preference already persisted locally */
     }
   });
   document.getElementById("btnStopSpeaking").addEventListener("click", () => announcer.stopCurrent());
@@ -1943,29 +2062,57 @@ function bindStaticEvents() {
       showToast(err.message, "error");
     }
   });
+  document.getElementById("btnRetryBackend")?.addEventListener("click", () => {
+    void bootData();
+  });
+
+  document.getElementById("btnCopyInstallCmd")?.addEventListener("click", async () => {
+    const cmd = document.getElementById("backendInstallCmd")?.textContent?.trim() || "";
+    if (!cmd) return;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      showToast("安装命令已复制", "success");
+    } catch {
+      showToast("请手动选中上方命令复制", "info");
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
 
+let telemetryIntervalStarted = false;
+
+async function bootData() {
+  try {
+    await loadBootstrap();
+    void connectWs();
+    if (!telemetryIntervalStarted) {
+      telemetryIntervalStarted = true;
+      window.setInterval(() => void refreshTelemetry(), 15000);
+    }
+  } catch (err) {
+    if (err?.status === 404) {
+      document.getElementById("backendMissingOverlay")?.classList.remove("hidden");
+      return;
+    }
+    showToast(err.message || String(err), "error");
+  }
+}
+
 async function boot() {
   applyOctopAppearance(null);
   bindStaticEvents();
+  notifyHostReady();
   syncLayoutUI();
   syncFeedPanelUI();
   syncStripUI();
-  if (!getAuthToken()) {
+  if (!IS_PLUGIN_APP_SANDBOX && !getAuthToken()) {
     document.getElementById("authOverlay").classList.remove("hidden");
     return;
   }
-  try {
-    await loadBootstrap();
-    connectWs();
-    window.setInterval(() => void refreshTelemetry(), 15000);
-  } catch (err) {
-    showToast(err.message, "error");
-  }
+  await bootData();
 }
 
 void boot();

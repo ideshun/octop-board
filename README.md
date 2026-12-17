@@ -29,8 +29,8 @@ English | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
 
 ### 1. Zero-Patch Native Integration
 - **Standard Server Extension**: Registers via Python's `octop.extensions` entry point—automatically mounts `/board`, `/api/board/*`, and `/ws/board` ahead of Octop's SPA fallback, with zero patches to Octop's core repository.
-- **Native Sidebar & Embedded Dashboard View**: Implements `nav_items(server, user)` with multilingual titles (`Board` / `看板` / `ボード` / …) to render seamlessly inside Octop Dashboard's right content pane (`/ext/board`, requires generic sidebar support in [TencentCloud/Octop#3383](https://github.com/TencentCloud/Octop/pull/3383); direct `/board` access works on any Octop version).
-- **Seamless Auth & Appearance**: Runs on the same origin as Octop Dashboard, reusing JWT authentication, sliding token renewal, per-user isolation, and Octop Design System v3 `PageShell` layout, light/dark themes, brand color palettes, and UI locale.
+- **Native Octop Plugin App (Zero-Patch Sidebar & Permissions)**: Declares `apps: [board]` in `plugin.yaml` as a self-contained sandboxed `iframe` Plugin App (`/apps/octop-board/board`), natively appearing under Octop's **Apps** sidebar section with custom navigation ordering/grouping and per-app role permissions—no patches to Octop required. Standalone `/board/` access remains supported for older versions or dedicated windows.
+- **Dual-Mode Host Bridge & Resilience**: Seamlessly switches between Octop's `postMessage` API/asset proxy (sandboxed Plugin App) and direct same-origin JWT calls (`/board/`). Uses one-time WebSocket tickets (`/api/board/ws-ticket` → `/ws/board?ticket=...`) with automatic incremental polling fallback (`/api/board/sync`), JSON data-URL TTS synthesis (`/api/board/voice/tts`), and server-persisted UI preferences (`/api/board/ui-prefs`).
 - **Self-Contained Persistence**: Stores boards, cards, comments, audit events, and voice preferences in an isolated WAL-mode SQLite database (`~/.octop/board.db`) and config in `~/.octop/board.config.json`, keeping Octop's control-plane schema untouched.
 
 ### 2. Multi-Entry Async Task Board & Triage Decomposition
@@ -96,7 +96,7 @@ Install into the same Python virtual environment that runs Octop:
 ```bash
 # From a GitHub Release wheel (recommended)
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps \
-  https://github.com/ideshun/octop-board/releases/download/v0.2.0/octop_board-0.2.0-py3-none-any.whl
+  https://github.com/ideshun/octop-board/releases/download/v0.3.0/octop_board-0.3.0-py3-none-any.whl
 
 # Or from a local clone (editable mode for development)
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-board
@@ -104,11 +104,11 @@ uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-boa
 
 Restart your Octop service, then open **`http://<your-octop-host>:<port>/board`** (e.g. `http://127.0.0.1:18088/board`).
 
-### 2. Install the Companion Agent Tool Plugin (Optional)
+### 2. Install the Plugin App & Agent Tool Plugin (Recommended)
 
-Installing the tool plugin exposes `board_*` tools (`board_list`, `board_show`, `board_create`, `board_comment`, `board_block`, `board_complete`) so your Octop agents can read and update the board autonomously from any chat or IM channel.
+Installing the companion plugin ZIP adds the native **Apps → Board** sidebar entry (`/apps/octop-board/board`) and exposes `board_*` tools (`board_list`, `board_show`, `board_create`, `board_comment`, `board_block`, `board_complete`) so your Octop agents can read and update the board autonomously from any chat or IM channel.
 
-- **Via Octop Dashboard**: Go to **Admin → Plugins → Install from URL**, and paste the plugin ZIP URL from the [Releases](https://github.com/ideshun/octop-board/releases) page (`octop-board-plugin-v0.2.0.zip`).
+- **Via Octop Dashboard**: Go to **Admin → Plugins → Install from URL**, and paste the plugin ZIP URL from the [Releases](https://github.com/ideshun/octop-board/releases) page (`octop-board-plugin-v0.3.0.zip`).
 - **Via CLI**:
   ```bash
   octop plugin install ./octop-board --force
@@ -120,14 +120,12 @@ After installation, enable **Octop Board** per agent under **Personalization →
 
 ## Configuration
 
-Settings can be managed visually under **Admin → Plugins → Board → Settings** (persisted to `~/.octop/board.config.json`) or overridden via environment variables (**precedence: environment variable > config file > default**):
+Settings can be managed visually under **Admin → Plugins → Board → Settings** (persisted to `~/.octop/board.config.json`) or overridden via environment variables (**precedence: environment variable > config file > default**). Sidebar placement, grouping, and per-app access permissions are managed natively by Octop's **Customize Navigation** and **Role Permissions**.
 
 | Setting / Env Var | Description | Default | Hot Reload |
 | --- | --- | --- | --- |
-| Sidebar entry (`nav_enabled`, `nav_label_zh`, `nav_label_en`, `nav_group`, `nav_icon`) | Show/hide sidebar shortcut, localized labels, sidebar section (`top`/`control`/`settings`/`admin`), and icon | Enabled, `Board` / `看板`, `top` | Instant |
-| Page mount path (`nav_path`) | Custom URL path for the Board SPA (reserved prefixes like `/api`, `/ws`, `/chat`, `/admin` are disallowed) | `/board` | Restart required |
-| `OCTOP_BOARD_DB` (`db_path`) | Path to the SQLite database file | `~/.octop/board.db` | Restart required |
 | `OCTOP_BOARD_POLL_SECONDS` (`poll_seconds`) | Background dispatcher polling interval (seconds, `0.5`–`60`) | `3.0` | Instant |
+| `OCTOP_BOARD_DB` (`db_path`) | Path to the SQLite database file | `~/.octop/board.db` | Restart required |
 
 ---
 

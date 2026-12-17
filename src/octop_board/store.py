@@ -172,6 +172,7 @@ class KanbanStore:
                 CREATE TABLE IF NOT EXISTS user_settings (
                     user_id INTEGER PRIMARY KEY,
                     voice_json TEXT NOT NULL DEFAULT '{}',
+                    ui_prefs_json TEXT NOT NULL DEFAULT '{}',
                     updated_at REAL NOT NULL
                 );
                 """
@@ -181,6 +182,9 @@ class KanbanStore:
                 conn.execute("ALTER TABLE boards ADD COLUMN triage_agent_id TEXT NOT NULL DEFAULT ''")
             if "triage_auto_decompose" not in board_cols:
                 conn.execute("ALTER TABLE boards ADD COLUMN triage_auto_decompose INTEGER NOT NULL DEFAULT 0")
+            settings_cols = {r["name"] for r in conn.execute("PRAGMA table_info(user_settings)").fetchall()}
+            if "ui_prefs_json" not in settings_cols:
+                conn.execute("ALTER TABLE user_settings ADD COLUMN ui_prefs_json TEXT NOT NULL DEFAULT '{}'")
 
     # ------------------------------------------------------------------
     # Boards
@@ -850,3 +854,49 @@ class KanbanStore:
                 (user_id, _json_dumps(settings.to_dict()), now),
             )
         return settings
+
+    # ------------------------------------------------------------------
+    # Per-user UI preferences (used in sandboxed iframe plugin-app mode)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _normalize_ui_prefs(raw: dict[str, Any]) -> dict[str, Any]:
+        layout = str(raw.get("layout_mode") or "two-row").strip()
+        if layout not in ("two-row", "single-row"):
+            layout = "two-row"
+        return {
+            "layout_mode": layout,
+            "feed_open": bool(raw.get("feed_open", False)),
+            "strip_collapsed": bool(raw.get("strip_collapsed", False)),
+            "voice_enabled": bool(raw.get("voice_enabled", False)),
+        }
+
+    def get_ui_prefs(self, user_id: int) -> dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT ui_prefs_json FROM user_settings WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            if row is None:
+                return self._normalize_ui_prefs({})
+            return self._normalize_ui_prefs(_json_loads_dict(row["ui_prefs_json"]))
+
+    def save_ui_prefs(self, user_id: int, patch: dict[str, Any]) -> dict[str, Any]:
+        merged = self.get_ui_prefs(user_id)
+        if isinstance(patch, dict):
+            for key in ("layout_mode", "feed_open", "strip_collapsed", "voice_enabled"):
+                if key in patch:
+                    merged[key] = patch[key]
+        normalized = self._normalize_ui_prefs(merged)
+        now = _now()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO user_settings (user_id, ui_prefs_json, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE
+                SET ui_prefs_json = excluded.ui_prefs_json, updated_at = excluded.updated_at
+                """,
+                (user_id, _json_dumps(normalized), now),
+            )
+        return normalized

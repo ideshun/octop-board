@@ -1,17 +1,7 @@
 const ZH = {
-  title: "看板设置",
-  subtitle: "配置 Octop 侧边栏入口、页面路径，以及数据库与调度器运行参数（优先级：环境变量 > 配置文件 > 默认值）。",
+  title: "看板运行参数",
+  subtitle: "配置后台调度器轮询频率与 SQLite 存储路径（优先级：环境变量 > 配置文件 > 默认值）。侧边栏分组、排序与权限已由 Octop 原生「自定义导航」和「角色权限」统一管理。",
   openBoard: "独立窗口打开",
-  sidebarSection: "侧边栏入口",
-  navEnabled: "在 Octop 侧边栏显示入口",
-  navEnabledHelp: "关闭后，Octop 侧边栏会隐藏入口，但直接访问页面 URL 仍可用。",
-  navLabelZh: "中文菜单名称",
-  navLabelEn: "英文菜单名称",
-  navGroup: "侧边栏分组",
-  navIcon: "侧边栏图标",
-  navPath: "控制总台页面路径",
-  navPathHelp: "默认 /board，修改后需重启 Octop 生效。不可使用 /api、/ws、/chat、/admin 等系统保留前缀。",
-  navPathRestartWarn: "路径已保存为 {{saved}}，当前进程仍挂载在 {{mounted}}，重启 Octop 后切换到新路径。",
   runtimeSection: "运行与存储参数",
   pollSeconds: "调度轮询间隔（OCTOP_BOARD_POLL_SECONDS，秒）",
   pollHelpHot: "保存后立即热更新调度器轮询频率（0.5 ~ 60 秒），无需重启。",
@@ -24,48 +14,23 @@ const ZH = {
   envOverrideTag: "环境变量覆盖",
   hotApplyTag: "即时生效",
   restartTag: "修改需重启",
-  statusSection: "当前生效状态",
-  effectiveMount: "当前挂载路径",
+  effectiveApp: "插件应用地址",
+  effectiveMount: "独立页面路径",
   effectiveDb: "当前生效数据库",
   effectivePoll: "当前轮询间隔",
   configFile: "配置文件路径",
   save: "保存设置",
   resetDefaults: "恢复默认",
-  saved: "设置已保存并立即同步侧边栏与轮询参数",
-  savedNeedRestart: "设置已保存（部分路径变更需重启 Octop 后生效）",
+  saved: "设置已保存，调度轮询参数已即时生效",
+  savedNeedRestart: "设置已保存（数据库路径变更需重启 Octop 后生效）",
   loadFailed: "无法读取 Octop Board 设置，请确认插件已加载。",
   saveFailed: "保存失败，请检查输入参数。",
-  groups: {
-    top: "主导航顶栏（推荐）",
-    control: "控制台（Control）",
-    settings: "设置（Settings）",
-    admin: "管理（Admin）",
-  },
-  icons: {
-    kanban: "看板（Kanban）",
-    "layout-grid": "网格（Grid）",
-    blocks: "积木（Blocks）",
-    activity: "监控脉搏（Activity）",
-    gauge: "仪表盘（Gauge）",
-    compass: "罗盘（Compass）",
-    "clipboard-list": "任务清单（Clipboard）",
-  },
 };
 
 const EN = {
-  title: "Board Settings",
-  subtitle: "Configure Octop sidebar navigation, page path, SQLite DB path, and dispatcher polling (precedence: env > config file > default).",
+  title: "Board Runtime Settings",
+  subtitle: "Configure dispatcher polling and SQLite storage path (precedence: env > config file > default). Sidebar placement and access permissions are managed natively by Octop.",
   openBoard: "Open Standalone",
-  sidebarSection: "Sidebar Entry",
-  navEnabled: "Show in Octop sidebar",
-  navEnabledHelp: "Hides the sidebar shortcut when disabled; the direct URL remains reachable.",
-  navLabelZh: "Menu Label (Chinese)",
-  navLabelEn: "Menu Label (English)",
-  navGroup: "Sidebar Section",
-  navIcon: "Sidebar Icon",
-  navPath: "Board Page URL Path",
-  navPathHelp: "Defaults to /board. Restart Octop after changing. Reserved prefixes (/api, /ws, /chat, /admin, etc.) are disallowed.",
-  navPathRestartWarn: "Saved path is {{saved}}, while this server is mounted at {{mounted}}. Restart Octop to switch.",
   runtimeSection: "Runtime & Storage",
   pollSeconds: "Dispatcher Poll Interval (OCTOP_BOARD_POLL_SECONDS, sec)",
   pollHelpHot: "Applied live immediately on save (0.5 - 60s), no restart required.",
@@ -78,32 +43,17 @@ const EN = {
   envOverrideTag: "Env override",
   hotApplyTag: "Hot reload",
   restartTag: "Restart required",
-  statusSection: "Effective Runtime State",
-  effectiveMount: "Mounted Path",
+  effectiveApp: "Plugin App Route",
+  effectiveMount: "Standalone Path",
   effectiveDb: "Effective DB",
   effectivePoll: "Effective Poll",
   configFile: "Config File",
   save: "Save Settings",
   resetDefaults: "Reset Defaults",
-  saved: "Settings saved; sidebar and poll interval updated immediately",
-  savedNeedRestart: "Settings saved (restart Octop to apply path changes)",
+  saved: "Settings saved; dispatcher poll interval updated immediately",
+  savedNeedRestart: "Settings saved (restart Octop to apply database path change)",
   loadFailed: "Could not load Octop Board settings. Ensure the plugin is loaded.",
   saveFailed: "Failed to save settings. Please check your input.",
-  groups: {
-    top: "Primary Top Bar (Recommended)",
-    control: "Control",
-    settings: "Settings",
-    admin: "Admin",
-  },
-  icons: {
-    kanban: "Kanban",
-    "layout-grid": "Layout Grid",
-    blocks: "Blocks",
-    activity: "Activity",
-    gauge: "Gauge",
-    compass: "Compass",
-    "clipboard-list": "Clipboard List",
-  },
 };
 
 export const css = `
@@ -128,13 +78,8 @@ export const css = `
   font-size: 13px;
   line-height: 1.5;
 }
-.octop-board-settings-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 0 16px;
-}
 .octop-board-settings-section-title {
-  margin: 18px 0 12px;
+  margin: 12px 0 12px;
   font-size: 14px;
   font-weight: 600;
 }
@@ -171,7 +116,7 @@ function fmt(template, vars) {
 export function createSettingsPanel(host) {
   const React = host.React;
   const { useEffect, useState, createElement: h } = React;
-  const { Alert, Button, Divider, Form, Input, InputNumber, Select, Space, Spin, Switch, Tag } = host.ui;
+  const { Alert, Button, Form, Input, InputNumber, Space, Spin, Tag } = host.ui;
   const msg = host.message;
   const dict = String(host.locale || "").toLowerCase().startsWith("zh") ? ZH : EN;
 
@@ -186,7 +131,10 @@ export function createSettingsPanel(host) {
       const payload = await host.request();
       setData(payload);
       if (payload?.config) {
-        form.setFieldsValue(payload.config);
+        form.setFieldsValue({
+          poll_seconds: payload.config.poll_seconds,
+          db_path: payload.config.db_path,
+        });
       }
       return payload;
     };
@@ -212,11 +160,13 @@ export function createSettingsPanel(host) {
       try {
         await host.request({
           method: "PUT",
-          body: JSON.stringify(values),
+          body: JSON.stringify({
+            poll_seconds: values.poll_seconds,
+            db_path: values.db_path ?? "",
+          }),
         });
         const next = await fetchSettings();
-        window.dispatchEvent(new Event("octop:extension-nav-updated"));
-        const needRestart = Boolean(next?.restart_required?.nav_path || next?.restart_required?.db_path);
+        const needRestart = Boolean(next?.restart_required?.db_path);
         msg.success(needRestart ? dict.savedNeedRestart : dict.saved);
       } catch (err) {
         msg.error(err instanceof Error ? err.message : dict.saveFailed);
@@ -227,12 +177,6 @@ export function createSettingsPanel(host) {
 
     const handleResetDefaults = () => {
       form.setFieldsValue({
-        nav_enabled: true,
-        nav_label_zh: "看板",
-        nav_label_en: "Board",
-        nav_path: "/board",
-        nav_group: "top",
-        nav_icon: "kanban",
         db_path: "",
         poll_seconds: 3.0,
       });
@@ -265,23 +209,11 @@ export function createSettingsPanel(host) {
         h(
           Button,
           {
-            onClick: () => window.open(eff.mounted_path || "/board", "_blank", "noopener,noreferrer"),
+            onClick: () => window.open(`${(eff.mounted_path || "/board").replace(/\/+$/, "")}/`, "_blank", "noopener,noreferrer"),
           },
           dict.openBoard,
         ),
       ),
-
-      restart.nav_path
-        ? h(Alert, {
-            style: { marginBottom: 12 },
-            type: "warning",
-            showIcon: true,
-            message: fmt(dict.navPathRestartWarn, {
-              saved: cfg.nav_path,
-              mounted: eff.mounted_path,
-            }),
-          })
-        : null,
 
       restart.db_path
         ? h(Alert, {
@@ -299,99 +231,12 @@ export function createSettingsPanel(host) {
         {
           form,
           layout: "vertical",
-          initialValues: cfg,
+          initialValues: {
+            poll_seconds: cfg.poll_seconds,
+            db_path: cfg.db_path,
+          },
           onFinish: handleSave,
         },
-        h("div", { className: "octop-board-settings-section-title" }, dict.sidebarSection),
-        h(
-          Form.Item,
-          {
-            name: "nav_enabled",
-            label: dict.navEnabled,
-            valuePropName: "checked",
-            extra: dict.navEnabledHelp,
-          },
-          h(Switch, null),
-        ),
-        h(
-          "div",
-          { className: "octop-board-settings-grid" },
-          h(
-            Form.Item,
-            {
-              name: "nav_label_zh",
-              label: dict.navLabelZh,
-              rules: [{ required: true, max: 40 }],
-            },
-            h(Input, { maxLength: 40, placeholder: "看板" }),
-          ),
-          h(
-            Form.Item,
-            {
-              name: "nav_label_en",
-              label: dict.navLabelEn,
-              rules: [{ required: true, max: 40 }],
-            },
-            h(Input, { maxLength: 40, placeholder: "Board" }),
-          ),
-        ),
-        h(
-          "div",
-          { className: "octop-board-settings-grid" },
-          h(
-            Form.Item,
-            {
-              name: "nav_group",
-              label: dict.navGroup,
-              rules: [{ required: true }],
-            },
-            h(Select, {
-              options: ["top", "control", "settings", "admin"].map((value) => ({
-                value,
-                label: dict.groups[value],
-              })),
-            }),
-          ),
-          h(
-            Form.Item,
-            {
-              name: "nav_icon",
-              label: dict.navIcon,
-              rules: [{ required: true }],
-            },
-            h(Select, {
-              options: [
-                "kanban",
-                "layout-grid",
-                "blocks",
-                "activity",
-                "gauge",
-                "compass",
-                "clipboard-list",
-              ].map((value) => ({
-                value,
-                label: dict.icons[value],
-              })),
-            }),
-          ),
-        ),
-        h(
-          Form.Item,
-          {
-            name: "nav_path",
-            label: h(
-              "span",
-              { className: "octop-board-settings-label-row" },
-              h("span", null, dict.navPath),
-              h(Tag, { color: "default" }, dict.restartTag),
-            ),
-            extra: dict.navPathHelp,
-            rules: [{ required: true }],
-          },
-          h(Input, { maxLength: 64, placeholder: "/board" }),
-        ),
-
-        h(Divider, { style: { margin: "16px 0" } }),
         h("div", { className: "octop-board-settings-section-title" }, dict.runtimeSection),
 
         h(
@@ -445,8 +290,14 @@ export function createSettingsPanel(host) {
           h(
             "div",
             null,
+            h("div", { className: "octop-board-settings-meta-k" }, dict.effectiveApp),
+            h("div", { className: "octop-board-settings-meta-v" }, "/apps/octop-board/board"),
+          ),
+          h(
+            "div",
+            null,
             h("div", { className: "octop-board-settings-meta-k" }, dict.effectiveMount),
-            h("div", { className: "octop-board-settings-meta-v" }, eff.mounted_path || "/board"),
+            h("div", { className: "octop-board-settings-meta-v" }, `${(eff.mounted_path || "/board").replace(/\/+$/, "")}/`),
           ),
           h(
             "div",

@@ -27,7 +27,7 @@
 
 ## 主な機能
 
-- **本体無改変のネイティブ統合**：Python エントリーポイント `octop.extensions` により `/board`・`/api/board/*`・`/ws/board` を自動マウントし、`nav_items(server, user)` によるサイドバー登録およびダッシュボード右ペイン埋め込み表示（`/ext/board`、[TencentCloud/Octop#3383](https://github.com/TencentCloud/Octop/pull/3383)）に対応。Octop の JWT 認証およびデザインシステム（ライト/ダーク・ブランドカラー・言語）をシームレスに継承し、専用 SQLite（`~/.octop/board.db`）と設定ファイル（`~/.octop/board.config.json`）で独立永続化します。
+- **本体無改変のネイティブプラグインアプリ統合**：`plugin.yaml` に `apps: [board]`（単一ファイル同梱のサンドボックス `iframe` アプリ）を宣言し、標準 Octop へ一切パッチを当てずにサイドバー「アプリ → ボード」（`/apps/octop-board/board`）へ統合。カスタムナビゲーションやアプリ単位の権限管理に対応しつつ、従来の `/board/` 直接アクセスも維持します。ワンタイム WS チケット（`/api/board/ws-ticket`）と差分ポーリング自動フォールバック（`/api/board/sync`）により安定したリアルタイム同期を実現します。
 - **7 カラム非同期タスクボード＆AI トリアージ分解**：
   - 視認性の高い **2 段グリッド表示**（上段：`Triage / Todo / Ready / In Progress`、下段：`Review / Blocked / Done`、各列独立スクロール・単段切替・ドラッグ＆ドロップ対応）。
   - `Triage` カラムの大きな目標を AI が依存関係付きの子タスクへ自動分解。
@@ -45,7 +45,7 @@
 ```bash
 # GitHub Release からインストール（推奨）
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps \
-  https://github.com/ideshun/octop-board/releases/download/v0.2.0/octop_board-0.2.0-py3-none-any.whl
+  https://github.com/ideshun/octop-board/releases/download/v0.3.0/octop_board-0.3.0-py3-none-any.whl
 
 # ローカルソースからの開発インストール
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-board
@@ -53,11 +53,11 @@ uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-boa
 
 Octop を再起動後、ログイン済みブラウザから **`http://<Octopホスト>:<ポート>/board`** を開きます。
 
-### 2. エージェント用ツールプラグインのインストール（任意）
+### 2. プラグインアプリ＆エージェント用ツールプラグインのインストール（推奨）
 
-`board_list / board_show / board_create / board_comment / board_block / board_complete` の 6 ツールをエージェントに提供し、チャットや IM グループから自律的にボード操作できるようになります。
+サイドバーの「アプリ → ボード」（`/apps/octop-board/board`）を有効化するとともに、`board_list / board_show / board_create / board_comment / board_block / board_complete` の 6 ツールをエージェントへ提供します。
 
-- **ダッシュボードから**：**管理 → プラグイン → URL からインストール** に [Releases](https://github.com/ideshun/octop-board/releases) の `octop-board-plugin-v0.2.0.zip` を指定します。
+- **ダッシュボードから**：**管理 → プラグイン → URL からインストール** に [Releases](https://github.com/ideshun/octop-board/releases) の `octop-board-plugin-v0.3.0.zip` を指定します。
 - **CLI から**：
   ```bash
   octop plugin install ./octop-board --force
@@ -67,14 +67,12 @@ Octop を再起動後、ログイン済みブラウザから **`http://<Octopホ
 
 ## 設定と環境変数
 
-**管理 → プラグイン → ボード → 設定** から GUI で設定できます（`~/.octop/board.config.json` に保存。優先順位：**環境変数 > 設定ファイル > デフォルト**）：
+**管理 → プラグイン → ボード → 設定** から運用パラメータを設定できます（`~/.octop/board.config.json` に保存。優先順位：**環境変数 > 設定ファイル > デフォルト**）。サイドバー配置やアクセス権限は Octop 標準のカスタムナビゲーションおよびロール権限で管理します。
 
 | 設定項目 / 環境変数 | 説明 | デフォルト | 反映 |
 | --- | --- | --- | --- |
-| サイドバー表示（`nav_enabled` / `nav_label_*` / `nav_group` / `nav_icon`） | サイドバー表示切替・多言語タイトル・グループ・アイコン設定 | 有効 / `ボード` / `top` | 即時反映 |
-| ページパス（`nav_path`） | ボードの URL パス（`/api`・`/ws`・`/chat`・`/admin` 等の予約パス不可） | `/board` | 再起動が必要 |
-| `OCTOP_BOARD_DB`（`db_path`） | SQLite データベースファイルの保存先 | `~/.octop/board.db` | 再起動が必要 |
 | `OCTOP_BOARD_POLL_SECONDS`（`poll_seconds`） | バックグラウンドディスパッチャーのポーリング間隔（秒） | `3.0` | 即時ホットリロード |
+| `OCTOP_BOARD_DB`（`db_path`） | SQLite データベースファイルの保存先 | `~/.octop/board.db` | 再起動が必要 |
 
 ---
 

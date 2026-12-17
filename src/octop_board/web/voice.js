@@ -9,8 +9,9 @@
  */
 
 export class VoiceAnnouncer {
-  constructor({ getToken, onStateChange, onError }) {
+  constructor({ getToken, synthesizeTts, onStateChange, onError }) {
     this.getToken = getToken;
+    this.synthesizeTts = synthesizeTts || null;
     this.onStateChange = onStateChange || (() => {});
     this.onError = onError || (() => {});
 
@@ -194,7 +195,6 @@ export class VoiceAnnouncer {
   }
 
   async _speakOctopTts(item) {
-    const token = this.getToken();
     const ctrl = new AbortController();
     this._abortCtrl = ctrl;
 
@@ -204,40 +204,60 @@ export class VoiceAnnouncer {
     };
     if (item.voice_id) payload.voice_id = item.voice_id;
 
-    const res = await fetch("/api/voice/tts", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify(payload),
-      signal: ctrl.signal,
-    });
+    let url = "";
+    let shouldRevoke = false;
+    if (typeof this.synthesizeTts === "function") {
+      const result = await this.synthesizeTts(payload, ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      url = result?.url || "";
+      shouldRevoke = Boolean(result?.revoke);
+    } else {
+      const token = this.getToken();
+      const res = await fetch("/api/voice/tts", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(payload),
+        signal: ctrl.signal,
+      });
 
-    if (!res.ok) {
-      throw new Error(`TTS HTTP ${res.status}`);
+      if (!res.ok) {
+        throw new Error(`TTS HTTP ${res.status}`);
+      }
+
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) {
+        throw new Error("empty TTS audio");
+      }
+      url = URL.createObjectURL(blob);
+      shouldRevoke = true;
     }
 
-    const blob = await res.blob();
-    if (!blob || blob.size === 0) {
+    if (!url) {
       throw new Error("empty TTS audio");
     }
 
-    const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
     this._audio = audio;
 
     await new Promise((resolve, reject) => {
+      const cleanup = () => {
+        if (shouldRevoke) {
+          URL.revokeObjectURL(url);
+        }
+      };
       audio.onended = () => {
-        URL.revokeObjectURL(url);
+        cleanup();
         resolve();
       };
       audio.onerror = () => {
-        URL.revokeObjectURL(url);
+        cleanup();
         reject(new Error("audio playback error"));
       };
       audio.play().catch((err) => {
-        URL.revokeObjectURL(url);
+        cleanup();
         reject(err);
       });
     });

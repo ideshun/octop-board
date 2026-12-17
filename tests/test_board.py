@@ -174,7 +174,7 @@ def test_router_api_sessions_and_static_spa(tmp_path: Path) -> None:
     assert client.get("/board/static/voice.js").status_code == 200
     assert client.get("/board/static/../extension.py").status_code == 404
     redir = client.get("/kanban", follow_redirects=False)
-    assert redir.status_code == 302 and redir.headers["location"] == "/board"
+    assert redir.status_code == 302 and redir.headers["location"] == "/board/"
 
     # Bootstrap includes sessions & active status
     boot = client.get("/api/board/bootstrap").json()
@@ -448,3 +448,105 @@ async def test_config_and_settings_provider(tmp_path: Path, monkeypatch: pytest.
     assert payload["effective"]["poll_seconds"] == 9.0
     assert payload["effective"]["db_path"] == str(tmp_path / "env.db")
     assert payload["restart_required"]["nav_path"] is True
+
+
+def test_plugin_app_manifest_ws_ticket_sync_and_dedup(tmp_path: Path) -> None:
+    from octop.api.deps import current_user, get_server
+    from octop.infra.agents.plugins.apps import parse_plugin_apps
+
+    from octop_board.extension import BoardExtension
+
+    plugin_root = Path(__file__).resolve().parents[1]
+    apps = parse_plugin_apps(plugin_root, "octop-board")
+    assert len(apps) == 1
+    app_def = apps[0]
+    assert app_def.app_id == "board"
+    assert app_def.mode == "iframe"
+    assert app_def.entry == "ui/board/index.html"
+    assert app_def.localized_name("zh-CN") == "看板"
+    assert app_def.localized_name("en-US") == "Board"
+
+    store = KanbanStore(tmp_path / "plugin_app.db")
+    hub = KanbanEventHub()
+
+    # One-time WS ticket lifecycle
+    ticket = hub.issue_ws_ticket(42, ttl_seconds=30.0)
+    assert hub.consume_ws_ticket(ticket) == 42
+    assert hub.consume_ws_ticket(ticket) is None  # single-use
+
+    # UI prefs persistence
+    assert store.get_ui_prefs(1) == {
+        "layout_mode": "two-row",
+        "feed_open": False,
+        "strip_collapsed": False,
+        "voice_enabled": False,
+    }
+    saved_prefs = store.save_ui_prefs(1, {"layout_mode": "single-row", "voice_enabled": True})
+    assert saved_prefs["layout_mode"] == "single-row"
+    assert saved_prefs["voice_enabled"] is True
+
+    fake_user = SimpleNamespace(id=1, username="tester", is_admin=True)
+    fake_server = SimpleNamespace(app_runtime=None, services=None)
+    api_app = FastAPI()
+    api_app.state.octop_server = fake_server
+    api_app.dependency_overrides[current_user] = lambda: fake_user
+    api_app.dependency_overrides[get_server] = lambda: fake_server
+    api_app.include_router(build_board_router(store=store, hub=hub, get_dispatcher=lambda: None))
+
+    client = TestClient(api_app)
+    boot = client.get("/api/board/bootstrap")
+    assert boot.status_code == 200
+    boot_data = boot.json()
+    assert boot_data["ui_prefs"]["layout_mode"] == "single-row"
+    assert boot_data["sync_seq"] == 0
+
+    put_prefs = client.put("/api/board/ui-prefs", json={"feed_open": True})
+    assert put_prefs.status_code == 200
+    assert put_prefs.json()["feed_open"] is True
+
+    # WS ticket + WebSocket connection with ticket
+    ticket_res = client.post("/api/board/ws-ticket")
+    assert ticket_res.status_code == 200
+    ticket_val = ticket_res.json()["ticket"]
+    assert "ticket=" in ticket_res.json()["ws_url"]
+
+    with client.websocket_connect(f"/ws/board?ticket={ticket_val}") as ws:
+        hello = json.loads(ws.receive_text())
+        assert hello["type"] == "connected"
+        assert hello["user_id"] == 1
+
+    # Incremental sync captures broadcast frames
+    card_res = client.post("/api/board/cards", json={"title": "增量同步验证"})
+    assert card_res.status_code == 201
+    cid = card_res.json()["id"]
+    cmt_res = client.post(f"/api/board/cards/{cid}/comments", json={"body": "同步评论"})
+    assert cmt_res.status_code == 201
+
+    sync_res = client.get("/api/board/sync?since=0")
+    assert sync_res.status_code == 200
+    sync_data = sync_res.json()
+    assert sync_data["seq"] >= 1
+    assert any(f.get("type") == "comment_added" for f in sync_data["frames"])
+
+    # Relative static asset serving and /board -> /board/ redirect
+    redir = client.get("/board", follow_redirects=False)
+    assert redir.status_code == 307
+    assert redir.headers["location"] == "/board/"
+    assert client.get("/board/bridge.js").status_code == 200
+    assert client.get("/board/static/bridge.js").status_code == 200
+
+    # Legacy ExtensionNavItem is suppressed when Plugin App is active
+    ext = BoardExtension()
+    fake_pm = SimpleNamespace(
+        get_enabled_app=lambda pid, aid: app_def if (pid, aid) == ("octop-board", "board") else None
+    )
+    server_with_plugin_app = SimpleNamespace(paths=SimpleNamespace(root=tmp_path), plugin_manager=fake_pm)
+    assert ext.nav_items(server_with_plugin_app, fake_user) == []
+
+    # Plugin App ui/board/index.html must be self-contained (no external CSS/JS subresources
+    # that would fail 401 under SameSite=Strict cookie + sandboxed opaque origin)
+    bundled_html = (plugin_root / "ui" / "board" / "index.html").read_text(encoding="utf-8")
+    assert "<style>" in bundled_html
+    assert '<script type="module">' in bundled_html
+    assert "./app.css" not in bundled_html
+    assert "./app.js" not in bundled_html

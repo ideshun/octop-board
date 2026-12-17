@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>看板 · Octop</title>
-  <link rel="stylesheet" href="/board/static/app.css" />
+  <link rel="stylesheet" href="./app.css" />
 </head>
 <body>
   <div id="app" class="app-layout">
@@ -178,6 +178,24 @@
         </div>
         <div class="modal-footer">
           <a href="/login" class="btn btn-primary">前往登录</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Backend Extension Missing Overlay (Plugin App installed without wheel) -->
+    <div id="backendMissingOverlay" class="modal-backdrop hidden">
+      <div class="modal modal-md">
+        <div class="modal-header">
+          <h3>需要安装 Octop Board 服务端扩展</h3>
+        </div>
+        <div class="modal-body">
+          <p class="muted">当前已安装 <strong>Octop Board</strong> 插件应用与专家工具，但服务端尚未加载看板调度后端（<code>/api/board/*</code> 返回 404）。</p>
+          <p class="muted" style="margin-top: 8px;">请在 Octop 运行的 Python 虚拟环境中安装扩展包并重启服务：</p>
+          <pre id="backendInstallCmd" style="margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--fn-bg-secondary); border: 1px solid var(--fn-border-secondary); overflow-x: auto; font-size: 12px;">uv pip install --no-deps https://github.com/ideshun/octop-board/releases/latest/download/octop_board-0.3.0-py3-none-any.whl</pre>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btnCopyInstallCmd" class="btn btn-outline btn-sm">复制命令</button>
+          <button type="button" id="btnRetryBackend" class="btn btn-primary btn-sm">重新检测</button>
         </div>
       </div>
     </div>
@@ -456,6 +474,6 @@
     </div>
   </div>
 
-  <script type="module" src="/board/static/app.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>

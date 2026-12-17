@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import mimetypes
 import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -91,6 +92,20 @@ class VoiceAnnounceTestBody(BaseModel):
     priority: str = "P1"
 
 
+class BoardTTSBody(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    voice_id: str | None = None
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+    provider: str | None = None
+
+
+class UIPrefsPatchBody(BaseModel):
+    layout_mode: str | None = None
+    feed_open: bool | None = None
+    strip_collapsed: bool | None = None
+    voice_enabled: bool | None = None
+
+
 class SessionPromoteBody(BaseModel):
     board_id: str | None = None
     agent_id: str = Field(min_length=1)
@@ -168,7 +183,60 @@ def build_board_router(
             "models": list_available_models(server, user),
             "telemetry": telemetry,
             "voice_settings": store.get_voice_settings(user.id).to_dict(),
+            "ui_prefs": store.get_ui_prefs(user.id),
+            "sync_seq": hub.current_seq(user.id),
         }
+
+    @router.get("/api/board/ui-prefs")
+    async def get_ui_prefs(user: Any = Depends(current_user)) -> dict[str, Any]:
+        return store.get_ui_prefs(user.id)
+
+    @router.put("/api/board/ui-prefs")
+    async def put_ui_prefs(
+        body: UIPrefsPatchBody,
+        user: Any = Depends(current_user),
+    ) -> dict[str, Any]:
+        return store.save_ui_prefs(user.id, body.model_dump(exclude_unset=True))
+
+    @router.post("/api/board/ws-ticket")
+    async def create_ws_ticket(
+        request: Request,
+        user: Any = Depends(current_user),
+    ) -> dict[str, Any]:
+        ttl = 30
+        ticket = hub.issue_ws_ticket(int(user.id), ttl_seconds=float(ttl))
+        forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+        scheme = forwarded_proto or request.url.scheme
+        ws_scheme = "wss" if scheme == "https" else "ws"
+        host = (
+            (request.headers.get("x-forwarded-host") or "").split(",")[0].strip()
+            or request.headers.get("host")
+            or request.url.netloc
+        )
+        ws_url = f"{ws_scheme}://{host}/ws/board?ticket={ticket}" if host else f"/ws/board?ticket={ticket}"
+        return {"ticket": ticket, "expires_in": ttl, "ws_url": ws_url}
+
+    @router.get("/api/board/sync")
+    async def sync_events(
+        since: int = Query(default=0, ge=0),
+        board_id: str | None = Query(default=None),
+        include_telemetry: bool = Query(default=False),
+        user: Any = Depends(current_user),
+        server: Any = Depends(get_server),
+    ) -> dict[str, Any]:
+        latest_seq, frames = hub.frames_since(int(user.id), since)
+        payload: dict[str, Any] = {
+            "seq": latest_seq,
+            "frames": frames,
+        }
+        if include_telemetry:
+            payload["telemetry"] = build_telemetry_snapshot(
+                server=server,
+                store=store,
+                user=user,
+                board_id=board_id,
+            )
+        return payload
 
     @router.get("/api/board/boards")
     async def list_boards(user: Any = Depends(current_user)) -> list[dict[str, Any]]:
@@ -647,26 +715,85 @@ def build_board_router(
         await hub.broadcast(user.id, {"type": "voice_announcement", "announcement": announcement})
         return announcement
 
+    @router.post("/api/board/voice/tts")
+    async def synthesize_board_tts(
+        body: BoardTTSBody,
+        _user: Any = Depends(current_user),
+        server: Any = Depends(get_server),
+    ) -> dict[str, Any]:
+        """Synthesize TTS audio as a JSON data URL for sandboxed plugin-app iframes."""
+        services = getattr(server, "services", None)
+        if services is None:
+            raise HTTPException(status_code=503, detail="voice service unavailable")
+        try:
+            from octop.infra.voice.manager import VoiceManager
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="voice service unavailable") from exc
+
+        mgr = VoiceManager(
+            settings_repo=services.settings_repo,
+            voice_provider_repo=services.voice_provider_repo,
+        )
+        max_bytes = 8 * 1024 * 1024
+        buf = bytearray()
+        try:
+            async for chunk in mgr.synthesize(
+                body.text,
+                voice_id=body.voice_id,
+                speed=body.speed,
+                provider_name=body.provider,
+            ):
+                if not chunk:
+                    continue
+                if len(buf) + len(chunk) > max_bytes:
+                    raise HTTPException(status_code=413, detail="TTS audio payload too large")
+                buf.extend(chunk)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc) or "TTS synthesis failed") from exc
+
+        if not buf:
+            raise HTTPException(status_code=502, detail="empty TTS audio")
+        media_type = mgr.media_type(body.provider) or "audio/mpeg"
+        encoded = base64.b64encode(bytes(buf)).decode("ascii")
+        return {
+            "media_type": media_type,
+            "audio_data_url": f"data:{media_type};base64,{encoded}",
+        }
+
     @router.websocket("/ws/board")
     async def board_ws(
         websocket: WebSocket,
         token: str | None = Query(default=None),
+        ticket: str | None = Query(default=None),
     ) -> None:
         server = websocket.app.state.octop_server
-        if not token:
-            await websocket.close(code=4001, reason="missing token")
-            return
-        try:
-            user = resolve_user_from_token(server, token)
-        except Exception:
-            await websocket.close(code=4001, reason="auth failed")
+        user_id: int | None = None
+        if ticket:
+            user_id = hub.consume_ws_ticket(ticket)
+            if user_id is None:
+                await websocket.close(code=4001, reason="invalid or expired ticket")
+                return
+        elif token:
+            try:
+                user = resolve_user_from_token(server, token)
+                user_id = int(user.id)
+            except Exception:
+                await websocket.close(code=4001, reason="auth failed")
+                return
+        else:
+            await websocket.close(code=4001, reason="missing token or ticket")
             return
 
         await websocket.accept()
-        await hub.register(user.id, websocket)
+        await hub.register(user_id, websocket)
         try:
             await websocket.send_text(
-                json.dumps({"type": "connected", "user_id": user.id}, ensure_ascii=False)
+                json.dumps(
+                    {"type": "connected", "user_id": user_id, "seq": hub.current_seq(user_id)},
+                    ensure_ascii=False,
+                )
             )
             while True:
                 try:
@@ -678,7 +805,7 @@ def build_board_router(
         except WebSocketDisconnect:
             pass
         finally:
-            await hub.unregister(user.id, websocket)
+            await hub.unregister(user_id, websocket)
 
     # ------------------------------------------------------------------
     # Static SPA mounted at configured path (and /board fallback)
@@ -686,28 +813,7 @@ def build_board_router(
 
     normalized_mount = mount_path.rstrip("/") if mount_path and mount_path != "/" else "/board"
 
-    @router.get("/kanban", include_in_schema=False)
-    @router.get("/kanban/", include_in_schema=False)
-    async def legacy_kanban_redirect() -> RedirectResponse:
-        return RedirectResponse(url=normalized_mount, status_code=302)
-
-    @router.get("/board", include_in_schema=False)
-    @router.get("/board/", include_in_schema=False)
-    async def board_index() -> Any:
-        index_path = WEB_DIR / "index.html"
-        if not index_path.is_file():
-            return HTMLResponse("<h1>octop-board UI missing</h1>", status_code=500)
-        return FileResponse(index_path, headers={"Cache-Control": "no-cache"})
-
-    if normalized_mount != "/board":
-
-        @router.get(normalized_mount, include_in_schema=False)
-        @router.get(f"{normalized_mount}/", include_in_schema=False)
-        async def custom_board_index() -> Any:
-            return await board_index()
-
-    @router.get("/board/static/{file_path:path}", include_in_schema=False)
-    async def board_static(file_path: str) -> Any:
+    def _serve_web_asset(file_path: str) -> Any:
         rel = Path(file_path)
         if rel.is_absolute() or ".." in rel.parts:
             raise HTTPException(status_code=404, detail="Not Found")
@@ -724,5 +830,48 @@ def build_board_router(
         elif target.suffix == ".css":
             media_type = "text/css; charset=utf-8"
         return FileResponse(target, media_type=media_type, headers={"Cache-Control": "no-cache"})
+
+    def _redirect_with_slash(request: Request, target_base: str) -> RedirectResponse:
+        qs = request.url.query
+        url = f"{target_base}/" + (f"?{qs}" if qs else "")
+        return RedirectResponse(url=url, status_code=307)
+
+    @router.get("/kanban", include_in_schema=False)
+    @router.get("/kanban/", include_in_schema=False)
+    async def legacy_kanban_redirect() -> RedirectResponse:
+        return RedirectResponse(url=f"{normalized_mount}/", status_code=302)
+
+    @router.get("/board", include_in_schema=False)
+    async def board_index_redirect(request: Request) -> RedirectResponse:
+        return _redirect_with_slash(request, "/board")
+
+    @router.get("/board/", include_in_schema=False)
+    async def board_index() -> Any:
+        index_path = WEB_DIR / "index.html"
+        if not index_path.is_file():
+            return HTMLResponse("<h1>octop-board UI missing</h1>", status_code=500)
+        return FileResponse(index_path, headers={"Cache-Control": "no-cache"})
+
+    if normalized_mount != "/board":
+
+        @router.get(normalized_mount, include_in_schema=False)
+        async def custom_board_index_redirect(request: Request) -> RedirectResponse:
+            return _redirect_with_slash(request, normalized_mount)
+
+        @router.get(f"{normalized_mount}/", include_in_schema=False)
+        async def custom_board_index() -> Any:
+            return await board_index()
+
+        @router.get(f"{normalized_mount}/{{file_path:path}}", include_in_schema=False)
+        async def custom_board_relative_asset(file_path: str) -> Any:
+            return _serve_web_asset(file_path)
+
+    @router.get("/board/static/{file_path:path}", include_in_schema=False)
+    async def board_static(file_path: str) -> Any:
+        return _serve_web_asset(file_path)
+
+    @router.get("/board/{file_path:path}", include_in_schema=False)
+    async def board_relative_asset(file_path: str) -> Any:
+        return _serve_web_asset(file_path)
 
     return router

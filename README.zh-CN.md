@@ -29,8 +29,8 @@
 
 ### 1. 零侵入原生融合
 - **标准扩展接入**：通过 Python `octop.extensions` 入口点自动挂载 `/board`、`/api/board/*` 与 `/ws/board`，无需修改或维护 Octop 主仓代码。
-- **侧边栏集成与右侧容器内嵌**：提供 `nav_items(server, user)` 钩子与多语言标题（中文「看板」、英文「Board」、日文「ボード」等），点击侧边栏直接在 Dashboard 右侧容器无缝展示（`/ext/board`，配套通用机制见 [TencentCloud/Octop#3383](https://github.com/TencentCloud/Octop/pull/3383)；任意版本 Octop 均可直接访问 `/board` 使用）。
-- **鉴权与视觉一致**：与 Octop 主站同源运行，自动复用登录态 JWT 与滑动续期，并对齐 Octop Design System v3 与 `PageShell` 排版，实时同步深浅色模式、品牌色板与界面语言。
+- **原生 Octop 插件应用（零侵入侧边栏与权限）**：在 `plugin.yaml` 中声明 `apps: [board]`（自包含单文件 `iframe` 沙箱应用），在标准上游 Octop 零改动即可出现在侧边栏 **「应用 → 看板」**（`/apps/octop-board/board`），原生支持自定义导航排序/分组与按应用粒度的角色权限控制；同时保留 `/board/` 独立入口兼容旧版。
+- **双模桥接与高可用同步**：自动识别官方插件应用沙箱（`postMessage` 代理 API/头像）与独立同源模式；实时通信采用 **一次性 WS Ticket（`/api/board/ws-ticket`）优先 + 自动降级增量轮询（`/api/board/sync`）**，并支持沙箱内服务端 TTS（`/api/board/voice/tts`）与用户 UI 偏好持久化（`/api/board/ui-prefs`）。
 - **独立持久化存储**：使用独立 WAL 模式 SQLite 数据库（`~/.octop/board.db`）和独立配置文件（`~/.octop/board.config.json`），不改动 Octop 控制面数据库表结构，升级零冲突。
 
 ### 2. 多入口异步任务看板与智能梳理（Triage）
@@ -75,7 +75,7 @@
 ```bash
 # 方式 A：直接安装 GitHub Release 发布的 Wheel 包（推荐）
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps \
-  https://github.com/ideshun/octop-board/releases/download/v0.2.0/octop_board-0.2.0-py3-none-any.whl
+  https://github.com/ideshun/octop-board/releases/download/v0.3.0/octop_board-0.3.0-py3-none-any.whl
 
 # 方式 B：本地源码开发态安装
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-board
@@ -83,11 +83,11 @@ uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-boa
 
 重启 Octop 服务后，在已登录 Octop 的浏览器中直接访问 **`http://<Octop地址>:<端口>/board`**（本机默认 `http://127.0.0.1:18088/board`）。
 
-### 2. 安装配套专家工具插件（可选）
+### 2. 安装插件应用与专家工具包（推荐）
 
-安装后可向专家暴露 6 个工具（`board_list`、`board_show`、`board_create`、`board_comment`、`board_block`、`board_complete`），使专家能在普通对话、IM 群聊或任务执行过程中自主读写看板：
+安装后不仅会在 Octop 侧边栏原生注册 **「应用 → 看板」**（`/apps/octop-board/board`），还会向专家暴露 6 个工具（`board_list`、`board_show`、`board_create`、`board_comment`、`board_block`、`board_complete`），使专家能在普通对话、IM 群聊或任务执行过程中自主读写看板：
 
-- **通过 Octop 网页后台**：进入 **系统管理 → 插件管理 → 安装**，粘贴 [Releases](https://github.com/ideshun/octop-board/releases) 中的插件包直链（`octop-board-plugin-v0.2.0.zip`）。
+- **通过 Octop 网页后台**：进入 **系统管理 → 插件管理 → 安装**，粘贴 [Releases](https://github.com/ideshun/octop-board/releases) 中的插件包直链（`octop-board-plugin-v0.3.0.zip`）。
 - **通过命令行**：
   ```bash
   octop plugin install ./octop-board --force
@@ -99,14 +99,12 @@ uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-boa
 
 ## 配置说明
 
-安装配套插件后，可直接在 **系统管理 → 插件管理 → 看板 → 设置** 中可视化配置（持久化至 `~/.octop/board.config.json`），也支持通过环境变量覆盖（**优先级：环境变量 > 配置文件 > 默认值**）：
+安装配套插件后，可在 **系统管理 → 插件管理 → 看板 → 设置** 中配置运行参数（持久化至 `~/.octop/board.config.json`），也支持环境变量覆盖（**优先级：环境变量 > 配置文件 > 默认值**）。侧边栏分组、排序与权限由 Octop 原生「自定义导航」与「角色权限」统一管理。
 
 | 配置项 / 环境变量 | 说明 | 默认值 | 生效方式 |
 | --- | --- | --- | --- |
-| 侧边栏入口（`nav_enabled` / `nav_label_zh` / `nav_label_en` / `nav_group` / `nav_icon`） | 开关侧边栏入口、自定义中英文名称、分组（`top`/`control`/`settings`/`admin`）与图标 | 开启、「看板」/ `Board`、`top` | 即时生效 |
-| 页面挂载路径（`nav_path`） | 自定义看板访问路径（禁止 `/api`、`/ws`、`/chat`、`/admin` 等系统保留前缀） | `/board` | 需重启 Octop |
-| `OCTOP_BOARD_DB`（`db_path`） | 看板 SQLite 数据库文件路径 | `~/.octop/board.db` | 需重启 Octop |
 | `OCTOP_BOARD_POLL_SECONDS`（`poll_seconds`） | 后台调度器轮询间隔（秒，`0.5`–`60`） | `3.0` | 即时热更新 |
+| `OCTOP_BOARD_DB`（`db_path`） | 看板 SQLite 数据库文件路径 | `~/.octop/board.db` | 需重启 Octop |
 
 ---
 

@@ -90,11 +90,35 @@ class BoardExtension:
             store.db_path,
         )
 
+    @staticmethod
+    def _has_active_plugin_app(server: Any) -> bool:
+        """True when the host supports Plugin Apps and ``octop-board:board`` is enabled."""
+        if server is None:
+            return False
+        try:
+            from octop.infra.agents.plugins.apps import PluginAppDef  # noqa: F401
+        except ImportError:
+            return False
+        pm = getattr(server, "plugin_manager", None)
+        if pm is None:
+            runtime = getattr(server, "app_runtime", None)
+            registry = getattr(runtime, "agent_registry", None)
+            pm = getattr(registry, "plugin_manager", None)
+        get_enabled_app = getattr(pm, "get_enabled_app", None)
+        if callable(get_enabled_app):
+            try:
+                return get_enabled_app("octop-board", "board") is not None
+            except Exception:
+                return False
+        return False
+
     def nav_items(self, server: Any, user: Any) -> list[Any]:
-        """Contribute the Octop Board sidebar entry using live persisted config."""
+        """Contribute the legacy ExtensionNavItem sidebar entry when Plugin Apps is not active."""
         home = self._server_home(server)
         cfg = load_config(home)
         if not cfg.nav_enabled:
+            return []
+        if self._has_active_plugin_app(server):
             return []
         try:
             from octop.infra.extensions import ExtensionNavItem
