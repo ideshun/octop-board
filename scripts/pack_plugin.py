@@ -14,6 +14,7 @@ UI_BOARD_DIR = ROOT / "ui" / "board"
 PLUGIN_FILES = (
     "plugin.yaml",
     "main.py",
+    "requirements.txt",
     "icon.png",
     "ui/dist/settings.js",
     "LICENSE",
@@ -148,9 +149,10 @@ def build_plugin_zip() -> Path:
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for rel in PLUGIN_FILES:
             src = ROOT / rel
-            if src.is_file():
-                zf.write(src, arcname=f"octop-board/{rel}")
-        zf.write(bundled_index, arcname="octop-board/ui/board/index.html")
+            if not src.is_file():
+                raise FileNotFoundError(f"required plugin package file missing: {src}")
+            zf.write(src, arcname=f"board/{rel}")
+        zf.write(bundled_index, arcname="board/ui/board/index.html")
     return archive
 
 

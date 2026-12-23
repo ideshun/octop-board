@@ -25,7 +25,7 @@
 
 ### 界面预览
 
-![Octop Board 插件应用界面预览](./docs/screenshots/octop-board-plugin-app.png)
+![Octop Board 插件应用界面预览](https://raw.githubusercontent.com/ideshun/octop-board/main/docs/screenshots/octop-board-plugin-app.png)
 
 ---
 
@@ -33,7 +33,7 @@
 
 ### 1. 零侵入原生融合
 - **标准扩展接入**：通过 Python `octop.extensions` 入口点自动挂载 `/board`、`/api/board/*` 与 `/ws/board`，无需修改或维护 Octop 主仓代码。
-- **原生 Octop 插件应用（零侵入侧边栏与权限）**：在 `plugin.yaml` 中声明 `apps: [board]`（自包含单文件 `iframe` 沙箱应用），在标准上游 Octop 零改动即可出现在侧边栏 **「应用 → 看板」**（`/apps/octop-board/board`），原生支持自定义导航排序/分组与按应用粒度的角色权限控制；同时保留 `/board/` 独立入口兼容旧版。
+- **原生 Octop 插件应用（零侵入侧边栏与权限）**：在 `plugin.yaml` 中声明 `apps: [board]`（自包含单文件 `iframe` 沙箱应用），在标准上游 Octop 零改动即可出现在侧边栏 **「应用 → 看板」**（`/apps/board/board`），原生支持自定义导航排序/分组与按应用粒度的角色权限控制；同时保留 `/board/` 独立入口兼容旧版。
 - **双模桥接与高可用同步**：自动识别官方插件应用沙箱（`postMessage` 代理 API/头像）与独立同源模式；实时通信采用 **一次性 WS Ticket（`/api/board/ws-ticket`）优先 + 自动降级增量轮询（`/api/board/sync`）**，并支持沙箱内服务端 TTS（`/api/board/voice/tts`）与用户 UI 偏好持久化（`/api/board/ui-prefs`）。
 - **独立持久化存储**：使用独立 WAL 模式 SQLite 数据库（`~/.octop/board.db`）和独立配置文件（`~/.octop/board.config.json`），不改动 Octop 控制面数据库表结构，升级零冲突。
 
@@ -72,26 +72,31 @@
 
 ## 安装指南
 
-### 1. 安装服务端扩展（启用 `/board` 总控台）
+### 1. 从 Octop 市场安装（推荐）
 
-将扩展包安装到运行 Octop 的同一 Python 虚拟环境中：
+在 Octop 插件市场安装 **Board**。插件自带的 `requirements.txt` 会自动把匹配版本的 [`octop-board`](https://pypi.org/project/octop-board/) Python 后端安装到 Octop 运行环境。首次安装或升级后端后请重启 Octop，然后访问 **`http://<Octop地址>:<端口>/board`**。
+
+手动安装时，将扩展包安装到运行 Octop 的同一 Python 虚拟环境中：
 
 ```bash
-# 方式 A：直接安装 GitHub Release 发布的 Wheel 包（推荐）
-uv pip install --python /path/to/octop/.venv/bin/python --no-deps \
-  https://github.com/ideshun/octop-board/releases/download/v0.3.0/octop_board-0.3.0-py3-none-any.whl
+# 方式 A：从 PyPI 安装（手动安装推荐）
+uv pip install --python /path/to/octop/.venv/bin/python octop-board==0.3.1
 
-# 方式 B：本地源码开发态安装
+# 方式 B：直接安装 GitHub Release 发布的 Wheel 包
+uv pip install --python /path/to/octop/.venv/bin/python --no-deps \
+  https://github.com/ideshun/octop-board/releases/download/v0.3.1/octop_board-0.3.1-py3-none-any.whl
+
+# 方式 C：本地源码开发态安装
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-board
 ```
 
-重启 Octop 服务后，在已登录 Octop 的浏览器中直接访问 **`http://<Octop地址>:<端口>/board`**（本机默认 `http://127.0.0.1:18088/board`）。
+手动安装后端后，请重启 Octop 服务。
 
 ### 2. 安装插件应用与专家工具包（推荐）
 
-安装后不仅会在 Octop 侧边栏原生注册 **「应用 → 看板」**（`/apps/octop-board/board`），还会向专家暴露 6 个工具（`board_list`、`board_show`、`board_create`、`board_comment`、`board_block`、`board_complete`），使专家能在普通对话、IM 群聊或任务执行过程中自主读写看板：
+安装后不仅会在 Octop 侧边栏原生注册 **「应用 → 看板」**（`/apps/board/board`），还会向专家暴露 6 个工具（`board_list`、`board_show`、`board_create`、`board_comment`、`board_block`、`board_complete`），使专家能在普通对话、IM 群聊或任务执行过程中自主读写看板：
 
-- **通过 Octop 网页后台**：进入 **系统管理 → 插件管理 → 安装**，粘贴 [Releases](https://github.com/ideshun/octop-board/releases) 中的插件包直链（`octop-board-plugin-v0.3.0.zip`）。
+- **通过 Octop 网页后台**：进入 **系统管理 → 插件管理 → 安装**，粘贴 [Releases](https://github.com/ideshun/octop-board/releases) 中的插件包直链（`octop-board-plugin-v0.3.1.zip`）。
 - **通过命令行**：
   ```bash
   octop plugin install ./octop-board --force

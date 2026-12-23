@@ -25,7 +25,7 @@ English | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
 
 ### Preview
 
-![Octop Board Plugin App Preview](./docs/screenshots/octop-board-plugin-app.png)
+![Octop Board Plugin App Preview](https://raw.githubusercontent.com/ideshun/octop-board/main/docs/screenshots/octop-board-plugin-app.png)
 
 ---
 
@@ -33,7 +33,7 @@ English | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
 
 ### 1. Zero-Patch Native Integration
 - **Standard Server Extension**: Registers via Python's `octop.extensions` entry point—automatically mounts `/board`, `/api/board/*`, and `/ws/board` ahead of Octop's SPA fallback, with zero patches to Octop's core repository.
-- **Native Octop Plugin App (Zero-Patch Sidebar & Permissions)**: Declares `apps: [board]` in `plugin.yaml` as a self-contained sandboxed `iframe` Plugin App (`/apps/octop-board/board`), natively appearing under Octop's **Apps** sidebar section with custom navigation ordering/grouping and per-app role permissions—no patches to Octop required. Standalone `/board/` access remains supported for older versions or dedicated windows.
+- **Native Octop Plugin App (Zero-Patch Sidebar & Permissions)**: Declares `apps: [board]` in `plugin.yaml` as a self-contained sandboxed `iframe` Plugin App (`/apps/board/board`), natively appearing under Octop's **Apps** sidebar section with custom navigation ordering/grouping and per-app role permissions—no patches to Octop required. Standalone `/board/` access remains supported for older versions or dedicated windows.
 - **Dual-Mode Host Bridge & Resilience**: Seamlessly switches between Octop's `postMessage` API/asset proxy (sandboxed Plugin App) and direct same-origin JWT calls (`/board/`). Uses one-time WebSocket tickets (`/api/board/ws-ticket` → `/ws/board?ticket=...`) with automatic incremental polling fallback (`/api/board/sync`), JSON data-URL TTS synthesis (`/api/board/voice/tts`), and server-persisted UI preferences (`/api/board/ui-prefs`).
 - **Self-Contained Persistence**: Stores boards, cards, comments, audit events, and voice preferences in an isolated WAL-mode SQLite database (`~/.octop/board.db`) and config in `~/.octop/board.config.json`, keeping Octop's control-plane schema untouched.
 
@@ -93,26 +93,31 @@ Dispatcher        Sessions Hub           (P0/P1/P2, Coalescing,
 
 ## Installation
 
-### 1. Install the Server Extension (Required for `/board`)
+### 1. Install from the Octop Marketplace (Recommended)
 
-Install into the same Python virtual environment that runs Octop:
+Install **Board** from Octop's plugin marketplace. The plugin's bundled `requirements.txt` automatically installs the matching [`octop-board`](https://pypi.org/project/octop-board/) Python backend into Octop's environment. Restart Octop after the first installation or a backend upgrade, then open **`http://<your-octop-host>:<port>/board`**.
+
+For manual installs, install the server extension into the same Python virtual environment that runs Octop:
 
 ```bash
-# From a GitHub Release wheel (recommended)
+# From PyPI (recommended for manual installs)
+uv pip install --python /path/to/octop/.venv/bin/python octop-board==0.3.1
+
+# Or from a GitHub Release wheel
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps \
-  https://github.com/ideshun/octop-board/releases/download/v0.3.0/octop_board-0.3.0-py3-none-any.whl
+  https://github.com/ideshun/octop-board/releases/download/v0.3.1/octop_board-0.3.1-py3-none-any.whl
 
 # Or from a local clone (editable mode for development)
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-board
 ```
 
-Restart your Octop service, then open **`http://<your-octop-host>:<port>/board`** (e.g. `http://127.0.0.1:18088/board`).
+Restart your Octop service after manual backend installation.
 
 ### 2. Install the Plugin App & Agent Tool Plugin (Recommended)
 
-Installing the companion plugin ZIP adds the native **Apps → Board** sidebar entry (`/apps/octop-board/board`) and exposes `board_*` tools (`board_list`, `board_show`, `board_create`, `board_comment`, `board_block`, `board_complete`) so your Octop agents can read and update the board autonomously from any chat or IM channel.
+Installing the companion plugin ZIP adds the native **Apps → Board** sidebar entry (`/apps/board/board`) and exposes `board_*` tools (`board_list`, `board_show`, `board_create`, `board_comment`, `board_block`, `board_complete`) so your Octop agents can read and update the board autonomously from any chat or IM channel.
 
-- **Via Octop Dashboard**: Go to **Admin → Plugins → Install from URL**, and paste the plugin ZIP URL from the [Releases](https://github.com/ideshun/octop-board/releases) page (`octop-board-plugin-v0.3.0.zip`).
+- **Via Octop Dashboard**: Go to **Admin → Plugins → Install from URL**, and paste the plugin ZIP URL from the [Releases](https://github.com/ideshun/octop-board/releases) page (`octop-board-plugin-v0.3.1.zip`).
 - **Via CLI**:
   ```bash
   octop plugin install ./octop-board --force

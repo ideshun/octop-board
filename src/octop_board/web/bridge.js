@@ -2,7 +2,7 @@
  * Dual-mode host bridge for Octop Board.
  *
  * Supports two runtime modes seamlessly from the exact same static bundle:
- * 1. Official Octop Plugin App sandboxed iframe (`/apps/octop-board/board`):
+ * 1. Official Octop Plugin App sandboxed iframe (`/apps/board/board` (or `/apps/octop-board/board` for legacy installs)):
  *    - Runs under opaque origin (`sandbox` without `allow-same-origin`).
  *    - Proxies `/api/*` requests and avatar `dataUrl` fetches via `postMessage`.
  *    - Uses in-memory storage fallback + backend `/api/board/ui-prefs` persistence.

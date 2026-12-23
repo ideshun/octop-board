@@ -457,7 +457,7 @@ def test_plugin_app_manifest_ws_ticket_sync_and_dedup(tmp_path: Path) -> None:
     from octop_board.extension import BoardExtension
 
     plugin_root = Path(__file__).resolve().parents[1]
-    apps = parse_plugin_apps(plugin_root, "octop-board")
+    apps = parse_plugin_apps(plugin_root, "board")
     assert len(apps) == 1
     app_def = apps[0]
     assert app_def.app_id == "board"
@@ -465,6 +465,7 @@ def test_plugin_app_manifest_ws_ticket_sync_and_dedup(tmp_path: Path) -> None:
     assert app_def.entry == "ui/board/index.html"
     assert app_def.localized_name("zh-CN") == "看板"
     assert app_def.localized_name("en-US") == "Board"
+    assert parse_plugin_apps(plugin_root, "board")[0].plugin_id == "board"
 
     store = KanbanStore(tmp_path / "plugin_app.db")
     hub = KanbanEventHub()
@@ -537,11 +538,14 @@ def test_plugin_app_manifest_ws_ticket_sync_and_dedup(tmp_path: Path) -> None:
 
     # Legacy ExtensionNavItem is suppressed when Plugin App is active
     ext = BoardExtension()
-    fake_pm = SimpleNamespace(
-        get_enabled_app=lambda pid, aid: app_def if (pid, aid) == ("octop-board", "board") else None
-    )
-    server_with_plugin_app = SimpleNamespace(paths=SimpleNamespace(root=tmp_path), plugin_manager=fake_pm)
-    assert ext.nav_items(server_with_plugin_app, fake_user) == []
+    for plugin_id in ("board", "octop-board"):
+        fake_pm = SimpleNamespace(
+            get_enabled_app=lambda pid, aid, current_id=plugin_id: (
+                app_def if (pid, aid) == (current_id, "board") else None
+            )
+        )
+        server_with_plugin_app = SimpleNamespace(paths=SimpleNamespace(root=tmp_path), plugin_manager=fake_pm)
+        assert ext.nav_items(server_with_plugin_app, fake_user) == []
 
     # Plugin App ui/board/index.html must be self-contained (no external CSS/JS subresources
     # that would fail 401 under SameSite=Strict cookie + sandboxed opaque origin)

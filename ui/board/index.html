@@ -1363,7 +1363,7 @@ html[data-theme="dark"] .board-tooltip {
         <div class="modal-body">
           <p class="muted">当前已安装 <strong>Octop Board</strong> 插件应用与专家工具，但服务端尚未加载看板调度后端（<code>/api/board/*</code> 返回 404）。</p>
           <p class="muted" style="margin-top: 8px;">请在 Octop 运行的 Python 虚拟环境中安装扩展包并重启服务：</p>
-          <pre id="backendInstallCmd" style="margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--fn-bg-secondary); border: 1px solid var(--fn-border-secondary); overflow-x: auto; font-size: 12px;">uv pip install --no-deps https://github.com/ideshun/octop-board/releases/latest/download/octop_board-0.3.0-py3-none-any.whl</pre>
+          <pre id="backendInstallCmd" style="margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--fn-bg-secondary); border: 1px solid var(--fn-border-secondary); overflow-x: auto; font-size: 12px;">uv pip install octop-board==0.3.1</pre>
         </div>
         <div class="modal-footer">
           <button type="button" id="btnCopyInstallCmd" class="btn btn-outline btn-sm">复制命令</button>
@@ -1654,7 +1654,7 @@ const __mod_bridge = (() => {
  * Dual-mode host bridge for Octop Board.
  *
  * Supports two runtime modes seamlessly from the exact same static bundle:
- * 1. Official Octop Plugin App sandboxed iframe (`/apps/octop-board/board`):
+ * 1. Official Octop Plugin App sandboxed iframe (`/apps/board/board` (or `/apps/octop-board/board` for legacy installs)):
  *    - Runs under opaque origin (`sandbox` without `allow-same-origin`).
  *    - Proxies `/api/*` requests and avatar `dataUrl` fetches via `postMessage`.
  *    - Uses in-memory storage fallback + backend `/api/board/ui-prefs` persistence.

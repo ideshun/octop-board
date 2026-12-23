@@ -25,13 +25,13 @@
 
 ### プレビュー
 
-![Octop Board プラグインアプリ プレビュー](./docs/screenshots/octop-board-plugin-app.png)
+![Octop Board プラグインアプリ プレビュー](https://raw.githubusercontent.com/ideshun/octop-board/main/docs/screenshots/octop-board-plugin-app.png)
 
 ---
 
 ## 主な機能
 
-- **本体無改変のネイティブプラグインアプリ統合**：`plugin.yaml` に `apps: [board]`（単一ファイル同梱のサンドボックス `iframe` アプリ）を宣言し、標準 Octop へ一切パッチを当てずにサイドバー「アプリ → ボード」（`/apps/octop-board/board`）へ統合。カスタムナビゲーションやアプリ単位の権限管理に対応しつつ、従来の `/board/` 直接アクセスも維持します。ワンタイム WS チケット（`/api/board/ws-ticket`）と差分ポーリング自動フォールバック（`/api/board/sync`）により安定したリアルタイム同期を実現します。
+- **本体無改変のネイティブプラグインアプリ統合**：`plugin.yaml` に `apps: [board]`（単一ファイル同梱のサンドボックス `iframe` アプリ）を宣言し、標準 Octop へ一切パッチを当てずにサイドバー「アプリ → ボード」（`/apps/board/board`）へ統合。カスタムナビゲーションやアプリ単位の権限管理に対応しつつ、従来の `/board/` 直接アクセスも維持します。ワンタイム WS チケット（`/api/board/ws-ticket`）と差分ポーリング自動フォールバック（`/api/board/sync`）により安定したリアルタイム同期を実現します。
 - **7 カラム非同期タスクボード＆AI トリアージ分解**：
   - 視認性の高い **2 段グリッド表示**（上段：`Triage / Todo / Ready / In Progress`、下段：`Review / Blocked / Done`、各列独立スクロール・単段切替・ドラッグ＆ドロップ対応）。
   - `Triage` カラムの大きな目標を AI が依存関係付きの子タスクへ自動分解。
@@ -44,24 +44,31 @@
 
 ## インストール
 
-### 1. サーバー拡張のインストール（`/board` 有効化）
+### 1. Octop Marketplace からインストール（推奨）
+
+Octop のプラグインマーケットから **Board** をインストールします。同梱の `requirements.txt` により、対応する [`octop-board`](https://pypi.org/project/octop-board/) Python バックエンドが Octop の環境へ自動インストールされます。初回インストールまたはバックエンド更新後は Octop を再起動し、**`http://<Octopホスト>:<ポート>/board`** を開いてください。
+
+手動インストールする場合は、Octop と同じ Python 仮想環境に拡張機能をインストールします：
 
 ```bash
-# GitHub Release からインストール（推奨）
+# PyPI からインストール（手動インストールの推奨方法）
+uv pip install --python /path/to/octop/.venv/bin/python octop-board==0.3.1
+
+# GitHub Release の Wheel からインストール
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps \
-  https://github.com/ideshun/octop-board/releases/download/v0.3.0/octop_board-0.3.0-py3-none-any.whl
+  https://github.com/ideshun/octop-board/releases/download/v0.3.1/octop_board-0.3.1-py3-none-any.whl
 
 # ローカルソースからの開発インストール
 uv pip install --python /path/to/octop/.venv/bin/python --no-deps -e ./octop-board
 ```
 
-Octop を再起動後、ログイン済みブラウザから **`http://<Octopホスト>:<ポート>/board`** を開きます。
+手動でバックエンドをインストールした後は Octop を再起動してください。
 
 ### 2. プラグインアプリ＆エージェント用ツールプラグインのインストール（推奨）
 
-サイドバーの「アプリ → ボード」（`/apps/octop-board/board`）を有効化するとともに、`board_list / board_show / board_create / board_comment / board_block / board_complete` の 6 ツールをエージェントへ提供します。
+サイドバーの「アプリ → ボード」（`/apps/board/board`）を有効化するとともに、`board_list / board_show / board_create / board_comment / board_block / board_complete` の 6 ツールをエージェントへ提供します。
 
-- **ダッシュボードから**：**管理 → プラグイン → URL からインストール** に [Releases](https://github.com/ideshun/octop-board/releases) の `octop-board-plugin-v0.3.0.zip` を指定します。
+- **ダッシュボードから**：**管理 → プラグイン → URL からインストール** に [Releases](https://github.com/ideshun/octop-board/releases) の `octop-board-plugin-v0.3.1.zip` を指定します。
 - **CLI から**：
   ```bash
   octop plugin install ./octop-board --force

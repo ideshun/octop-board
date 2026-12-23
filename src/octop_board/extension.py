@@ -92,7 +92,7 @@ class BoardExtension:
 
     @staticmethod
     def _has_active_plugin_app(server: Any) -> bool:
-        """True when the host supports Plugin Apps and ``octop-board:board`` is enabled."""
+        """True when the host supports either the marketplace or legacy Board app id."""
         if server is None:
             return False
         try:
@@ -107,7 +107,9 @@ class BoardExtension:
         get_enabled_app = getattr(pm, "get_enabled_app", None)
         if callable(get_enabled_app):
             try:
-                return get_enabled_app("octop-board", "board") is not None
+                return any(
+                    get_enabled_app(plugin_id, "board") is not None for plugin_id in ("board", "octop-board")
+                )
             except Exception:
                 return False
         return False

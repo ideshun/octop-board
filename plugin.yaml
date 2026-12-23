@@ -1,6 +1,6 @@
-id: octop-board
-version: 0.3.0
-name: 看板
+id: board
+version: 0.3.1
+name: Board
 description: 让专家读写看板任务卡（列出、查看、创建、评论、阻塞、完成），提供原生插件应用、实时会话监控、语音播报与运行参数配置
 author: ideshun
 kind: tool
@@ -11,7 +11,7 @@ settings_ui:
   entry: ui/dist/settings.js
 apps:
   - id: board
-    name: 看板
+    name: Board
     labels:
       zh: 看板
       en: Board
